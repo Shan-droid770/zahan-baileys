@@ -95,6 +95,22 @@ export declare function scrollControls(options?: ScrollControlsOptions): string;
 
 export declare const AI_RICH_HTML_PRIMITIVE_CLASS: 'FOAHtmlPrimitive';
 
+export interface AudioPlayerHtmlOptions {
+    /** Audio bytes or a base64 data URI. Remote URLs are not available in WhatsApp's HTML WebView. */
+    audio: Buffer | Uint8Array | string;
+    /** Optional image bytes or a base64 data URI for the cover art. */
+    thumbnail?: Buffer | Uint8Array | string;
+    title?: string;
+    artist?: string;
+    mimetype?: string;
+    thumbnailMimetype?: string;
+    accent?: string;
+    maxBytes?: number;
+}
+
+/** Build an offline HTML audio player with cover art, seek bar, play/pause, and volume. */
+export declare function audioPlayerHtml(options: AudioPlayerHtmlOptions): string;
+
 export declare function htmlSection(html: string, options?: {
     trustedSources?: string[];
     height?: number;

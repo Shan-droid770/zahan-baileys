@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#10131b;color:#f7f8fc;font:16px system-ui,sans-serif}main{height:340px;padding:18px;display:grid;place-content:center;gap:14px;text-align:center}.top{display:flex;justify-content:space-between;align-items:center;gap:16px}h1{font-size:20px;margin:0}.status{color:#c8cce0;font-weight:600}button{font:inherit;color:inherit;background:#242a3a;border:1px solid #3d4661;border-radius:12px;touch-action:manipulation}.reset{padding:8px 12px}.board{display:grid;grid-template-columns:repeat(3,82px);gap:8px}.cell{height:76px;font-size:34px;font-weight:800}.cell:disabled{opacity:1}.x{color:#69d3ff}.o{color:#ff79aa}
+</style></head>
+<body><main><div class="top"><h1>⭕ Tic Tac Toe</h1><span class="status" id="status">X goes first</span><button class="reset" id="reset">Reset</button></div><div class="board" id="board" role="grid" aria-label="Tic Tac Toe board"></div></main>
+<script>
+(function(){var board=document.getElementById('board'),status=document.getElementById('status'),reset=document.getElementById('reset'),cells=Array(9).fill(''),turn='X',done=false,wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];function paint(){board.textContent='';cells.forEach(function(mark,i){var b=document.createElement('button');b.className='cell '+(mark==='X'?'x':mark==='O'?'o':'');b.textContent=mark;b.setAttribute('aria-label','Cell '+(i+1)+(mark?', '+mark:''));b.disabled=done||!!mark;b.addEventListener('click',function(){cells[i]=turn;var won=wins.some(function(line){return line.every(function(n){return cells[n]===turn})});if(won){done=true;status.textContent=turn+' wins!'}else if(cells.every(Boolean)){done=true;status.textContent='It is a draw'}else{turn=turn==='X'?'O':'X';status.textContent=turn+' goes next'}paint()});board.appendChild(b)})}reset.addEventListener('click',function(){cells=Array(9).fill('');turn='X';done=false;status.textContent='X goes first';paint()});paint()})();
+</script></body></html>

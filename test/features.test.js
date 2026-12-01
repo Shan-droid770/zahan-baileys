@@ -15,6 +15,7 @@ import { generateProfilePicture } from '../src/Utils/messages-media.js';
 import { makeInMemoryStore } from '../src/Store/make-in-memory-store.js';
 import { TTLCache } from '../src/Utils/ttl-cache.js';
 import { hasOptionalMedia } from '../src/Utils/optional-media.js';
+import { decryptMessageNode, NO_MESSAGE_FOUND_ERROR_TEXT } from '../src/Utils/decode-wa-message.js';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {}, trace() {}, child() { return logger; } };
 
@@ -64,6 +65,22 @@ const makeSocket = () => {
 };
 
 const fakeDownload = (buffer = Buffer.from('decrypted-media')) => async (message, type) => (type === 'buffer' ? buffer : Readable.from(buffer));
+
+test('view-once unavailable nodes are surfaced as explicit ciphertext stubs', async () => {
+    const repository = {};
+    const base = {
+        attrs: { id: 'VO-UNAVAILABLE', from: '94770000000@s.whatsapp.net' },
+        content: [{ tag: 'unavailable', attrs: { type: 'view_once' } }]
+    };
+    const unavailable = decryptMessageNode(base, '94711111111@s.whatsapp.net', undefined, repository, logger);
+    await unavailable.decrypt();
+    assert.equal(unavailable.fullMessage.key.isViewOnce, true);
+    assert.equal(unavailable.fullMessage.messageStubParameters[0], 'View-once payload unavailable from WhatsApp companion device');
+
+    const absent = decryptMessageNode({ ...base, attrs: { ...base.attrs, id: 'ABSENT' }, content: [] }, '94711111111@s.whatsapp.net', undefined, repository, logger);
+    await absent.decrypt();
+    assert.equal(absent.fullMessage.messageStubParameters[0], NO_MESSAGE_FOUND_ERROR_TEXT);
+});
 
 test('view-once detection and unwrapping', () => {
     assert.equal(isViewOnceMessage(viewOnceWrapper()), true);
@@ -132,6 +149,10 @@ test('openViewOnceMedia can stream or buffer and enforces the size limit', async
     await assert.rejects(
         () => downloadViewOnceMedia({ key: { id: 'x' }, message: { conversation: 'not media' } }, { download: fakeDownload() }),
         error => error.output?.statusCode === 400
+    );
+    await assert.rejects(
+        () => downloadViewOnceMedia({ key: { id: 'withheld', isViewOnce: true }, message: undefined }, { download: fakeDownload() }),
+        error => error.output?.statusCode === 422 && error.data?.reason === 'view-once-payload-unavailable'
     );
 });
 

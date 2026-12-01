@@ -1036,6 +1036,36 @@ await sock.sendMessage(jid, {
 })
 ```
 
+### Sound stickers
+
+WhatsApp sound stickers contain both an animated or static WebP sticker and a short Ogg/Opus audio track in one native message. Send an existing pair with `sendSoundSticker`, or let the helper convert a video (with an audio track) into both assets. Video conversion requires FFmpeg on `PATH` and clips are limited to ten seconds and 1 MiB per media asset.
+
+```js
+// Convert video → animated WebP + mono Opus → one native sound sticker
+await sock.sendVideoSoundSticker(jid, { url: './funny-clip.mp4' }, {
+  accessibilityLabel: 'Funny sound sticker',
+  emojis: ['😂', '🔊'],
+  maxDuration: 10,
+  fps: 15,
+  quality: 55
+})
+
+// Or provide already-prepared WebP and Ogg/Opus media
+await sock.sendSoundSticker(jid, {
+  sticker: { url: './sticker.webp' },
+  audio: { url: './sound.ogg' },
+  isAnimated: true,
+  seconds: 4,
+  accessibilityLabel: 'Meow'
+})
+
+// Download the sound embedded in a received sound sticker
+const audio = await sock.downloadSoundStickerAudio(msg) // Buffer
+const stream = await sock.downloadSoundStickerAudio(msg, 'stream')
+```
+
+The native audio field is preserved when the message is normalized. For caller-supplied Ogg/Opus, pass `seconds` if you already know its duration; otherwise the library attempts metadata detection. `sendMessage(jid, { soundSticker: { video, ... } })` is also supported.
+
 ### Location
 
 ```js
@@ -2079,6 +2109,33 @@ await MB.sendHtmlApp(sock, m.chat, readFileSync('./dino.html', 'utf8'), {
 MB.sendHtmlApp(sock, jid, html, options?) => Promise<WAMessage>
 ```
 
+Runnable game examples are in [`examples/html-games/`](./examples/html-games/): Tic Tac Toe, Memory Match, Reflex Tap, Connect Four, Snake, and Quick Math. Send one as a WhatsApp-rendered mini app:
+
+```js
+import { readFile } from 'node:fs/promises'
+import { MB } from 'zahan-baileys'
+
+const game = await readFile(new URL('./examples/html-games/memory-match.html', import.meta.url), 'utf8')
+await MB.sendHtmlApp(sock, jid, game, { title: 'Memory Match', label: 'Play', height: 350, guard: true })
+```
+
+Build an offline audio player with artwork, seek, elapsed time, and volume controls. Audio and thumbnail must be embedded bytes (or base64 data URIs); remote URLs do not work inside WhatsApp's opaque-origin WebView. The rendered HTML is checked against the mini-app byte budget, so keep the audio short/compressed.
+
+```js
+import { readFile } from 'node:fs/promises'
+import { MB } from 'zahan-baileys'
+
+const html = MB.audioPlayerHtml({
+  audio: await readFile('./short-preview.ogg'),
+  thumbnail: await readFile('./cover.jpg'),
+  mimetype: 'audio/ogg; codecs=opus',
+  title: 'Midnight City',
+  artist: 'Example Artist',
+  accent: '#fa315a'
+})
+await MB.sendHtmlApp(sock, jid, html, { title: 'Now Playing', height: 300, guard: true })
+```
+
 ```js
 contextInfo: {
   forwardingScore: 1,
@@ -2689,9 +2746,19 @@ const refreshed = await sock.requestMediaReupload(msg)   // same as sock.updateM
 
 ## 👁️ View Once
 
-View-once media is stored again when someone reacts to it with **any emoji** or replies to it.
-The feature is on by default (`viewOnceRetrieval: true`) and uses a bounded, 24-hour cache, so it
-does not grow with traffic.
+View-once media can be retrieved when WhatsApp delivers its message payload and media key; the
+feature stores that payload when someone reacts with **any emoji** or replies to it. It is on by
+default (`viewOnceRetrieval: true`) and uses a bounded, 24-hour cache, so it does not grow with
+traffic.
+
+**Protocol limitation:** Baileys is a Web-class companion. If WhatsApp sends an unavailable marker
+or an empty envelope instead of the view-once payload, the library cannot reconstruct the missing
+media key or decrypt the media. Media re-upload recovery only helps when the payload/key were
+received and the media URL later expires; it does not bypass WhatsApp's companion-device policy. In
+that case Baileys marks `key.isViewOnce` and emits a ciphertext stub with
+`View-once payload unavailable from WhatsApp companion device`; `downloadViewOnce` rejects with
+HTTP-style status `422` and reason `view-once-payload-unavailable`. A bare `Message absent from node`
+remains a generic missing-node stub because the protocol has not identified it as view-once.
 
 ```js
 const socket = makeWASocket({
