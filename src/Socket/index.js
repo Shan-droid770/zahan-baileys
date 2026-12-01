@@ -2,6 +2,7 @@
 import { DEFAULT_CONNECTION_CONFIG } from '../Defaults/index.js';
 import { delay } from '../Utils/generics.js';
 import { downloadMediaMessage } from '../Utils/messages.js';
+import { getSoundStickerAudioMessage } from '../Utils/sound-sticker.js';
 import { makeMediaDownloadCache } from '../Utils/media-download-cache.js';
 import { prepareModernMessageContent } from '../Utils/modern-messages.js';
 import { createSendRateLimiter, normalizeSendRateLimit, typingDelayMs } from '../Utils/send-rate-limit.js';
@@ -99,6 +100,20 @@ const makeWASocket = (config) => {
             mediaCache.set(cacheKey, result);
         }
         return result;
+    };
+    sock.sendSoundSticker = (jid, soundSticker, sendOptions = {}) => sock.sendMessage(jid, { soundSticker }, sendOptions);
+    sock.sendVideoSoundSticker = (jid, video, soundStickerOptions = {}, sendOptions = {}) => sock.sendMessage(jid, {
+        soundSticker: { ...soundStickerOptions, video }
+    }, sendOptions);
+    sock.downloadSoundStickerAudio = (message, type = 'buffer', options = {}, helperOptions = {}) => {
+        const audioMessage = getSoundStickerAudioMessage(message?.message ?? message);
+        if (!audioMessage) {
+            throw new Error('Message does not contain audio embedded in a sticker');
+        }
+        return sock.downloadMedia({
+            ...message,
+            message: { audioMessage }
+        }, type, options, { ...helperOptions, cache: false });
     };
     sock.requestMediaReupload = (message) => sock.updateMediaMessage(message);
     sock.clearMediaCache = () => mediaCache?.clear();

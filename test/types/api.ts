@@ -9,6 +9,7 @@ import makeWASocket, {
     type SessionBackupOptions,
     type SessionRecoveryRequest,
     bindViewOnceCache,
+    audioPlayerHtml,
     classifyRetryError,
     createSessionManager,
     exportSession,
@@ -26,6 +27,11 @@ const legacy: AnyMessageContent = { text: 'hello', ai: true };
 const options: SendMessageOptions = { aiLabel: true, quoted: {} as any, skipRateLimit: true };
 
 const sent = socket.sendMessage('94770000000@s.whatsapp.net', content, options);
+const soundContent: AnyMessageContent = { soundSticker: { video: Buffer.from('video'), emojis: ['🔊'] } };
+const sentSound = socket.sendSoundSticker('94770000000@s.whatsapp.net', { sticker: Buffer.from('webp'), audio: Buffer.from('opus'), seconds: 3 });
+const sentVideoSound = socket.sendVideoSoundSticker('94770000000@s.whatsapp.net', Buffer.from('video'), { maxDuration: 10 }, options);
+const stickerAudio: Promise<Buffer> = socket.downloadSoundStickerAudio({ message: {} });
+const playerHtml: string = audioPlayerHtml({ audio: Buffer.from('opus'), thumbnail: Buffer.from('jpg'), title: 'Track' });
 const sentLegacy = socket.sendMessage('94770000000@s.whatsapp.net', 'plain text', legacy);
 const labeled = socket.sendAiMessage('94770000000@s.whatsapp.net', content);
 const bufferDownload: Promise<Buffer> = socket.downloadMedia({ key: {} }, 'buffer', { startByte: 0 } satisfies DownloadMediaOptions);
@@ -70,4 +76,4 @@ const stopVoCache = bindViewOnceCache(socket);
 const voHydrated: Promise<boolean> = hydrateQuotedViewOnce({ key: {}, message: {} }, { store: socket.viewOnceStore });
 const voDownloadable: boolean = hasDownloadableViewOnceMedia({});
 
-export const _unused = [sent, sentLegacy, labeled, bufferDownload, streamDownload, reupload, clearedCache, queueStats, flushing, checked, cacheStats, exported, imported, restored, recovered, recoveredMany, recoveryStats, errorCode, added, managerSockets, managerStats, managerRecovery, managerWithCache, invalidated, groupCacheStats, sharedCache, cachedGroup, voStoreSize, voResolved, stopVoCache, voHydrated, voDownloadable];
+export const _unused = [sent, soundContent, sentSound, sentVideoSound, stickerAudio, playerHtml, sentLegacy, labeled, bufferDownload, streamDownload, reupload, clearedCache, queueStats, flushing, checked, cacheStats, exported, imported, restored, recovered, recoveredMany, recoveryStats, errorCode, added, managerSockets, managerStats, managerRecovery, managerWithCache, invalidated, groupCacheStats, sharedCache, cachedGroup, voStoreSize, voResolved, stopVoCache, voHydrated, voDownloadable];

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { Boom } from '@hapi/boom';
 import { downloadMediaMessage, isReuploadRequiredError, mediaErrorStatus, withAiLabel } from '../src/Utils/messages.js';
 import { openViewOnceMedia } from '../src/Utils/view-once.js';
+import { createVideoSoundSticker } from '../src/Utils/sound-sticker.js';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const jid = '94770000000@s.whatsapp.net';
 const logger = { debug() {}, info() {}, warn() {}, error() {}, trace() {} };
@@ -30,6 +34,25 @@ const withFetch = async (handler, work) => {
         globalThis.fetch = original;
     }
 };
+
+test('video sound-sticker conversion invokes FFmpeg for animated WebP and Ogg/Opus outputs', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'zahan-sound-sticker-test-'));
+    const ffmpegPath = join(directory, 'fake-ffmpeg');
+    try {
+        await writeFile(ffmpegPath, '#!/bin/sh\nfor arg do output="$arg"; done\nprintf "fake-media" > "$output"\n');
+        await chmod(ffmpegPath, 0o755);
+        const result = await createVideoSoundSticker(Buffer.from('source-video'), { ffmpegPath });
+        assert.equal(result.isAnimated, true);
+        assert.equal(result.sticker.toString(), 'fake-media');
+        assert.equal(result.audio.toString(), 'fake-media');
+        assert.equal(result.stickerBytes, Buffer.byteLength('fake-media'));
+        assert.equal(result.audioBytes, Buffer.byteLength('fake-media'));
+        await assert.rejects(() => createVideoSoundSticker(Buffer.from('x'), { ffmpegPath, maxDuration: 11 }), /maxDuration/);
+    }
+    finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
 
 test('an expired media response is recognised however the status is carried', () => {
     assert.equal(isReuploadRequiredError(new Boom('gone', { statusCode: 410 })), true);

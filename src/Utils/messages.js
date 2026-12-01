@@ -10,6 +10,7 @@ import { isLidUser, isPnUser, isJidGroup, isJidNewsletter, isJidStatusBroadcast,
 import { sha256 } from './crypto.js';
 import { generateMessageIDV2, getKeyAuthor, unixTimestampSeconds } from './generics.js';
 import { downloadContentFromMessage, encryptedStream, extractImageThumb, generateThumbnail, getAudioDuration, getAudioWaveform, getImageProcessingLibrary, getRawMediaUploadData, getStream, toBuffer } from './messages-media.js';
+import { createVideoSoundSticker } from './sound-sticker.js';
 import { shouldIncludeReportingToken } from './reporting-utils.js';
 import { buildMusicMessage, normalizeStickers } from './status-stickers.js';
 import { buildSocialPreview } from './link-preview-metadata.js';
@@ -738,6 +739,55 @@ export const generateWAMessageContent = async (message, options) => {
     if (hasNonNullishProperty(message, 'raw')) {
         delete message.raw;
         return message;
+    }
+    else if (hasNonNullishProperty(message, 'soundSticker')) {
+        const input = message.soundSticker;
+        if (!input || typeof input !== 'object') {
+            throw new Boom('soundSticker must be an object', { statusCode: 400 });
+        }
+        let sticker = input.sticker;
+        let audio = input.audio;
+        let isAnimated = input.isAnimated;
+        if (input.video !== undefined) {
+            const generated = await createVideoSoundSticker(input.video, {
+                maxDuration: input.maxDuration,
+                fps: input.fps,
+                quality: input.quality,
+                maxStickerBytes: input.maxStickerBytes,
+                maxAudioBytes: input.maxAudioBytes,
+                maxInputBytes: input.maxInputBytes,
+                ffmpegPath: input.ffmpegPath,
+                dispatcher: options.options?.dispatcher,
+                headers: input.headers
+            });
+            sticker ??= generated.sticker;
+            audio ??= generated.audio;
+            isAnimated ??= generated.isAnimated;
+        }
+        if (!sticker || !audio) {
+            throw new Boom('soundSticker needs both sticker and audio, or a video containing an audio track', { statusCode: 400 });
+        }
+        const [{ stickerMessage }, { audioMessage }] = await Promise.all([
+            prepareWAMessageMedia({ sticker }, options),
+            prepareWAMessageMedia({ audio, mimetype: input.mimetype ?? 'audio/ogg; codecs=opus', ptt: false }, options)
+        ]);
+        stickerMessage.audioMessage = audioMessage;
+        stickerMessage.isAnimated = isAnimated ?? false;
+        stickerMessage.stickerSentTs = Date.now();
+        if (input.accessibilityLabel) {
+            stickerMessage.accessibilityLabel = String(input.accessibilityLabel);
+        }
+        if (input.emojis) {
+            stickerMessage.emojis = Array.isArray(input.emojis) ? input.emojis.join('') : String(input.emojis);
+        }
+        m = {
+            audioStickerMessage: {
+                message: { stickerMessage }
+            },
+            messageContextInfo: {
+                messageSecret: input.messageSecret ?? randomBytes(32)
+            }
+        };
     }
     else if (hasNonNullishProperty(message, 'richLink')) {
         const { text, url, title, description, image, large = true, previewType, thumbnailWidth, ...rest } = message.richLink;

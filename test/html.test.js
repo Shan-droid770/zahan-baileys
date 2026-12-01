@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { HTML_APP_BYTE_LIMIT, checkHtmlApp, HTML_APP_BYTE_BUDGET } from '../src/Utils/html-app.js';
 import { createHash } from 'node:crypto';
 import { AIRich, ContentValidationError } from '../src/MessageBuilder/index.js';
-import { botMediaMetadata, decodeAIRich, prepareFileArtifact, sendHtmlArtifact, dataUri, htmlMedia } from '../src/MessageBuilder/extras.js';
+import { audioPlayerHtml, botMediaMetadata, decodeAIRich, prepareFileArtifact, sendHtmlArtifact, dataUri, htmlMedia } from '../src/MessageBuilder/extras.js';
 import { htmlMultiplayerPrelude, withHtmlMultiplayer } from '../src/Utils/html-multiplayer.js';
 
 test('html-app-guard', async () => {
@@ -66,6 +66,25 @@ test('html-app-guard', async () => {
     assert.match(embedded.warnings.join(' '), /embedded media/);
 
     assert.throws(() => checkHtmlApp(null), TypeError);
+});
+
+test('audioPlayerHtml embeds media, thumbnail, seek and volume controls without external requests', () => {
+    const html = audioPlayerHtml({
+        audio: Buffer.from('opus-audio'),
+        thumbnail: Buffer.from('jpeg-cover'),
+        title: '<Summer Track>',
+        artist: 'Example Artist',
+        mimetype: 'audio/ogg; codecs=opus'
+    });
+    assert.match(html, /data:audio\/ogg;codecs=opus;base64,/);
+    assert.match(html, /data:image\/jpeg;base64,/);
+    assert.match(html, /id="seek"/);
+    assert.match(html, /id="volume"/);
+    assert.match(html, /&lt;Summer Track&gt;/);
+    assert.equal(checkHtmlApp(html, { height: 300 }).ok, true);
+    assert.throws(() => audioPlayerHtml({ audio: 'https://example.com/song.ogg' }), /remote URLs do not work/);
+    assert.throws(() => audioPlayerHtml({ audio: Buffer.from('x'), mimetype: 'audio/ogg" onerror="x' }), /mimetype/);
+    assert.throws(() => audioPlayerHtml({ audio: Buffer.from('x'), maxBytes: 64 }), /budget/);
 });
 
 test('html-artifact', async () => {

@@ -15,6 +15,7 @@ import { MONEY_OFFSET, ReminderFrequency, ReminderStatus, SplitPaymentStatus, bu
 import { aesEncryptGCM, hmacSign } from '../src/Utils/crypto.js';
 import processMessage from '../src/Utils/process-message.js';
 import { generateMessageID, generateMessageIDV2, encodeWAMessage } from '../src/Utils/generics.js';
+import { getSoundStickerAudioMessage } from '../src/Utils/sound-sticker.js';
 import { hasOptionalMedia, loadFfmpeg, loadSharp } from '../src/Utils/optional-media.js';
 import { SCHEDULED_MSG_META_TYPE, SCHEDULED_MSG_REVEAL_KEY_BYTES, SCHEDULED_MSG_REVEAL_KEY_IV_BYTES, SCHEDULED_MSG_WINDOW, buildScheduledMsgMetaNode, buildUnscheduleProtocolMessage, decodeScheduledMessage, encodeScheduledMessage, generateRevealKey, isScheduledTimeValid } from '../src/Utils/scheduled-message.js';
 import { getMessageReportingToken, shouldIncludeReportingToken } from '../src/Utils/reporting-utils.js';
@@ -1240,6 +1241,38 @@ test('group-status-font', async () => {
     assert.equal(image.groupStatusMessageV2.message.imageMessage.font, undefined, 'a media caption is not an extendedTextMessage, so it carries no font');
 });
 
+test('sound stickers encode an audio track inside the sticker and native wrapper', async () => {
+    const uploads = [];
+    const content = await generateWAMessageContent({
+        soundSticker: {
+            sticker: Buffer.from('webp-sticker-bytes'),
+            audio: Buffer.from('ogg-opus-bytes'),
+            isAnimated: true,
+            seconds: 2,
+            accessibilityLabel: 'Laughing cat',
+            emojis: ['😂', '🐱']
+        }
+    }, {
+        upload: async (_path, metadata) => {
+            uploads.push(metadata.mediaType);
+            return { mediaUrl: `https://mmg.whatsapp.net/${metadata.mediaType}`, directPath: `/d/${metadata.mediaType}` };
+        }
+    });
+
+    assert.deepEqual(uploads.sort(), ['audio', 'sticker']);
+    assert.ok(content.audioStickerMessage);
+    const sticker = content.audioStickerMessage.message.stickerMessage;
+    assert.equal(sticker.isAnimated, true);
+    assert.equal(sticker.accessibilityLabel, 'Laughing cat');
+    assert.equal(sticker.emojis, '😂🐱');
+    assert.equal(sticker.audioMessage.mimetype, 'audio/ogg; codecs=opus');
+    assert.equal(content.messageContextInfo.messageSecret.length, 32);
+    const decoded = proto.Message.decode(proto.Message.encode(content).finish());
+    assert.equal(decoded.audioStickerMessage.message.stickerMessage.audioMessage.directPath, '/d/audio');
+    assert.equal(getSoundStickerAudioMessage(decoded), decoded.audioStickerMessage.message.stickerMessage.audioMessage);
+    assert.equal(getContentType(normalizeMessageContent(decoded)), 'stickerMessage');
+});
+
 test('future-proof-unwrap', async () => {
     const inner = { conversation: 'hello' };
 
@@ -1275,7 +1308,7 @@ test('airich-namespace', async () => {
 
     const members = [...Object.keys(extras), ...Object.keys(metaai)].filter(name => name !== 'default');
     assert.equal(new Set(members).size, members.length, 'extras and metaai must not export the same name twice');
-    assert.equal(members.length, 186, 'the README quotes this count, update both together');
+    assert.equal(members.length, 187, 'update this count when adding or removing builder extras');
 
     for (const name of members) {
         assert.equal(AIRich[name], (extras[name] ?? metaai[name]), `AIRich.${name} has to be the same member as the named export`);
@@ -1297,7 +1330,7 @@ test('airich-namespace', async () => {
         assert.equal(typeof MB[name], 'function', `MB.${name} has to be the class`);
     }
     assert.equal(MB.AIRich, AIRich, 'MB holds the same class, not a copy');
-    assert.equal(Object.keys(MB).length, 212, 'the README quotes this count, update both together');
+    assert.equal(Object.keys(MB).length, 213, 'update this count when adding or removing builder extras');
 
     const lib = await import('../src/index.js');
     for (const builder of [Button, ButtonV2, Carousel, AIRich, Toolkit]) {

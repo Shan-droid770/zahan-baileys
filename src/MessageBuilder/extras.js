@@ -2,7 +2,7 @@
 import { randomUUID } from 'crypto'
 import { AIRich } from './index.js'
 import { extractMessageContent, generateWAMessageFromContent, prepareWAMessageMedia } from '../Utils/messages.js'
-import { checkHtmlApp } from '../Utils/html-app.js'
+import { checkHtmlApp, HTML_APP_BYTE_BUDGET } from '../Utils/html-app.js'
 
 export const AI_RICH_LAYOUTS = Object.freeze([
     'Single',
@@ -367,6 +367,50 @@ export const autoHeight = ({ min = 60, max = 900, settleMs = 120, maxReports = 2
         + 'addEventListener("load",schedule)}'
         + 'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();'
         + '})();<' + '/script>'
+}
+
+const escapePlayerText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+
+const playerDataUri = (value, mimetype, label) => {
+    const safeMimetype = String(mimetype).replace(/\s+/g, '')
+    const expectedType = label === 'audio' ? 'audio/' : 'image/'
+    if (!safeMimetype.toLowerCase().startsWith(expectedType) || !/^(?:audio|image)\/[a-z0-9.+-]+(?:;codecs=[a-z0-9.,+-]+)?$/i.test(safeMimetype)) {
+        throw new TypeError(`${label} mimetype must be an ${expectedType} media type`)
+    }
+    if ((Buffer.isBuffer(value) || value instanceof Uint8Array) && value.byteLength > 0) {
+        return `data:${safeMimetype};base64,${Buffer.from(value).toString('base64')}`
+    }
+    if (typeof value === 'string' && /^data:(?:audio|image)\/[a-z0-9.+-]+(?:;codecs=[a-z0-9.,+-]+)?;base64,[A-Za-z0-9+/=]+$/i.test(value)) {
+        if (!value.toLowerCase().startsWith(`data:${expectedType}`)) {
+            throw new TypeError(`${label} data URI must contain ${expectedType} media`)
+        }
+        return value
+    }
+    throw new TypeError(`${label} must be a Buffer, Uint8Array, or base64 data URI; remote URLs do not work in the WhatsApp HTML WebView`)
+}
+
+/** Build an offline-safe audio player with artwork, seek, elapsed time, and volume controls. */
+export const audioPlayerHtml = ({ audio, thumbnail, title = 'Untitled', artist = '', mimetype = 'audio/ogg', thumbnailMimetype = 'image/jpeg', accent = '#fa315a', maxBytes = HTML_APP_BYTE_BUDGET } = {}) => {
+    if (!audio) {
+        throw new TypeError('audioPlayerHtml needs audio bytes or a base64 data URI')
+    }
+    if (!/^#[0-9a-f]{3,8}$/i.test(String(accent))) {
+        throw new TypeError('audioPlayerHtml accent must be a hex color')
+    }
+    const source = playerDataUri(audio, mimetype, 'audio')
+    const artwork = thumbnail ? playerDataUri(thumbnail, thumbnailMimetype, 'thumbnail') : ''
+    const cover = artwork
+        ? `<img class="cover" alt="Album artwork" src="${artwork}">`
+        : '<div class="cover" aria-hidden="true"></div>'
+    const safeTitle = escapePlayerText(title)
+    const safeArtist = escapePlayerText(artist)
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:transparent;color:#fff}.player{height:100%;min-height:270px;padding:18px;display:grid;grid-template-columns:112px 1fr;gap:16px;align-content:center;border-radius:22px;background:linear-gradient(145deg,#292a30,#121318);box-shadow:0 12px 32px #0005}.cover{width:112px;height:112px;border-radius:14px;object-fit:cover;background:linear-gradient(135deg,#45464e,${accent});box-shadow:0 5px 18px #0005}.meta{min-width:0;align-self:center}.title{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.artist{margin-top:5px;color:#b8b8bf;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.transport{grid-column:1/-1;display:grid;grid-template-columns:48px 1fr;gap:14px;align-items:center}.play{width:48px;height:48px;border:0;border-radius:50%;background:${accent};color:#fff;font-size:20px;font-weight:700;touch-action:manipulation}.timeline{display:grid;grid-template-columns:38px 1fr 38px;gap:8px;align-items:center}.time{font-size:11px;color:#b8b8bf;font-variant-numeric:tabular-nums}.slider{width:100%;height:24px;margin:0;accent-color:${accent};touch-action:pan-x}.volume{grid-column:1/-1;display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:center;color:#b8b8bf;font-size:16px}.volume input{max-width:180px}.status{grid-column:1/-1;min-height:16px;color:#b8b8bf;font-size:11px;text-align:center}button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:3px}</style></head><body><main class="player">${cover}<div class="meta"><div class="title">${safeTitle}</div><div class="artist">${safeArtist}</div></div><audio id="audio" preload="metadata" src="${source}"></audio><div class="transport"><button id="play" class="play" type="button" aria-label="Play">▶</button><div class="timeline"><span id="elapsed" class="time">0:00</span><input id="seek" class="slider" type="range" min="0" max="1000" value="0" aria-label="Seek"></input><span id="duration" class="time">0:00</span></div></div><label class="volume"><span aria-hidden="true">◖</span><input id="volume" class="slider" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></label><div id="status" class="status" role="status"></div></main><script>(function(){var a=document.getElementById('audio'),p=document.getElementById('play'),s=document.getElementById('seek'),v=document.getElementById('volume'),e=document.getElementById('elapsed'),d=document.getElementById('duration'),m=document.getElementById('status'),drag=false;function clock(n){if(!isFinite(n))return '0:00';var x=Math.floor(n);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0')}function draw(){if(!drag&&isFinite(a.duration)&&a.duration>0)s.value=String(Math.round(a.currentTime/a.duration*1000));e.textContent=clock(a.currentTime);d.textContent=clock(a.duration)}p.addEventListener('click',function(){if(a.paused){a.play().then(function(){m.textContent='' }).catch(function(){m.textContent='Tap play to start audio'})}else a.pause()});a.addEventListener('play',function(){p.textContent='Ⅱ';p.setAttribute('aria-label','Pause')});a.addEventListener('pause',function(){p.textContent='▶';p.setAttribute('aria-label','Play')});a.addEventListener('timeupdate',draw);a.addEventListener('loadedmetadata',draw);a.addEventListener('ended',function(){a.currentTime=0;draw()});a.addEventListener('error',function(){m.textContent='Audio could not be loaded'});s.addEventListener('input',function(){drag=true;e.textContent=clock(Number(s.value)/1000*(a.duration||0))});s.addEventListener('change',function(){if(isFinite(a.duration))a.currentTime=Number(s.value)/1000*a.duration;drag=false;draw()});v.addEventListener('input',function(){a.volume=Number(v.value);a.muted=a.volume===0});a.volume=Number(v.value);draw()})();</script></body></html>`
+    const report = checkHtmlApp(html, { maxBytes })
+    if (!report.ok) {
+        throw new RangeError(`audioPlayerHtml output exceeds/violates the WhatsApp HTML app budget: ${report.problems.join('; ')}`)
+    }
+    return html
 }
 
 export const htmlSection = (html, { trustedSources = [], height, typename = AI_RICH_HTML_PRIMITIVE } = {}) => {

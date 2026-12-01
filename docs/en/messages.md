@@ -235,10 +235,54 @@ makeWASocket({
 
 Sends are queued per chat, so a busy group never delays a private reply. `skipRateLimit: true` bypasses the queue for an urgent message, `sock.sendQueueStats()` shows the counters, and `sock.flushSendQueue()` drains it on shutdown.
 
+## Sound stickers
+
+Send a video as one WhatsApp sound sticker (animated WebP plus mono Ogg/Opus audio):
+
+```js
+await sock.sendVideoSoundSticker(jid, { url: './clip.mp4' }, {
+  accessibilityLabel: 'Funny clip',
+  emojis: ['😂'],
+  maxDuration: 10
+})
+
+const audio = await sock.downloadSoundStickerAudio(receivedMessage)
+```
+
+Video conversion requires FFmpeg on `PATH`. The WebP and audio outputs default to a 1 MiB limit each; the video is clipped to at most ten seconds. Prebuilt sticker/audio pairs can be sent with `sock.sendSoundSticker(jid, { sticker, audio, seconds: 4 })`.
+
+## HTML mini apps and audio player
+
+`MB.sendHtmlApp` renders a self-contained HTML app inside WhatsApp. The repository includes six touch-friendly examples under `examples/html-games/` (Tic Tac Toe, Memory Match, Reflex Tap, Connect Four, Snake, and Quick Math). For an offline music-card player, `MB.audioPlayerHtml` embeds audio plus optional thumbnail artwork and provides play/pause, seeking, elapsed time, and volume controls:
+
+```js
+import { readFile } from 'node:fs/promises'
+import { MB } from 'zahan-baileys'
+
+const html = MB.audioPlayerHtml({
+  audio: await readFile('./preview.ogg'),
+  thumbnail: await readFile('./cover.jpg'),
+  title: 'Track title', artist: 'Artist', mimetype: 'audio/ogg; codecs=opus'
+})
+await MB.sendHtmlApp(sock, jid, html, { title: 'Now Playing', height: 300, guard: true })
+```
+
+The HTML WebView has no ordinary network access: media must be embedded as bytes or base64 data URIs, and the final HTML must fit the mini-app byte budget.
+
 ## View-once messages
 
-A received view-once message can be opened when someone reacts to it with any emoji, or replies to it.
-The listener is on by default and answers in the same chat:
+A received view-once message can be opened when someone reacts to it with any emoji, or replies to
+it, provided WhatsApp delivered the message payload and media key. The listener is on by default and
+answers in the same chat.
+
+**Protocol limitation:** Baileys is a Web-class companion. If WhatsApp sends an unavailable marker
+or empty envelope instead of the payload, Baileys cannot reconstruct the missing media key or decrypt
+the media. Media re-upload recovery only applies after the payload/key were received and the media
+URL later expires; it cannot bypass WhatsApp's companion-device policy. In that case
+`key.isViewOnce` is set, the ciphertext stub parameter is
+`View-once payload unavailable from WhatsApp companion device`, and `downloadViewOnce` rejects with
+status `422` (`view-once-payload-unavailable`). A generic `Message absent from node` does not
+identify the missing message as view-once.
 
 ```js
 makeWASocket({

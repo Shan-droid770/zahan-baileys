@@ -15,7 +15,7 @@ export * from "./Voip/index.js";
 import baseMakeWASocket from './Socket/index.js';
 import type { NewsletterStatusFetchOptions, NewsletterStatusList, NewsletterStatusSendOptions, NewsletterStatusSendResult, NewsletterStatusStanzaResult, NewsletterStatusUpdatesFetchOptions } from './Utils/newsletter-status.js';
 import type { StatusSendOptions } from './Utils/status-send.js';
-import type { AnyMessageContent, CheckNumbersOptions, ContactCheckResult, DownloadMediaHelperOptions, DownloadMediaOptions, MediaDownloadType, SendMessageOptions, SendQueueStats } from './Types/Content.js';
+import type { AnyMessageContent, CheckNumbersOptions, ContactCheckResult, DownloadMediaHelperOptions, DownloadMediaOptions, MediaDownloadType, SendMessageOptions, SendQueueStats, SoundStickerContent } from './Types/Content.js';
 import type { ViewOnceRetrievalOptions, ViewOnceStore } from './Utils/view-once.js';
 import type { getResourceUsage, trimMemory } from './Utils/resource-guard.js';
 import type { MultiSessionManager, MultiSessionManagerOptions } from './Utils/multi-session-manager.js';
@@ -30,6 +30,9 @@ export type WASocket = BaseWASocket & {
         (message: any, type?: 'buffer', options?: DownloadMediaOptions, helperOptions?: DownloadMediaHelperOptions): Promise<Buffer>;
     };
     requestMediaReupload: (message: any) => Promise<any>;
+    sendSoundSticker: (jid: string, soundSticker: SoundStickerContent, options?: SendMessageOptions) => Promise<any>;
+    sendVideoSoundSticker: (jid: string, video: any, stickerOptions?: Omit<SoundStickerContent, 'video' | 'sticker' | 'audio'>, sendOptions?: SendMessageOptions) => Promise<any>;
+    downloadSoundStickerAudio: (message: any, type?: MediaDownloadType, options?: DownloadMediaOptions, helperOptions?: DownloadMediaHelperOptions) => Promise<any>;
     clearMediaCache: () => void;
     mediaCacheStats: () => {
         entries: number;

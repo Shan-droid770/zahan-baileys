@@ -39,6 +39,7 @@ export interface AnyMessageContent {
     audio?: any;
     document?: any;
     sticker?: any;
+    soundSticker?: SoundStickerContent;
     location?: any;
     contacts?: any;
     poll?: {
@@ -60,6 +61,29 @@ export interface AnyMessageContent {
     /** @deprecated use `aiLabel` */
     ai?: boolean;
     [key: string]: any;
+}
+
+export interface SoundStickerContent {
+    /** Existing WebP sticker bytes/path/URL. Optional when `video` is supplied. */
+    sticker?: any;
+    /** Existing Ogg/Opus audio bytes/path/URL. Optional when `video` is supplied. */
+    audio?: any;
+    /** Video with an audio track; converted to a 512px animated WebP and mono Ogg/Opus. */
+    video?: any;
+    isAnimated?: boolean;
+    accessibilityLabel?: string;
+    emojis?: string | string[];
+    maxDuration?: number;
+    fps?: number;
+    quality?: number;
+    maxStickerBytes?: number;
+    maxAudioBytes?: number;
+    maxInputBytes?: number;
+    ffmpegPath?: string;
+    headers?: Record<string, string>;
+    seconds?: number;
+    mimetype?: string;
+    messageSecret?: Uint8Array;
 }
 
 export interface ContactCheckResult {

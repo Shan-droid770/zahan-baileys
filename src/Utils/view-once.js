@@ -762,6 +762,12 @@ export const openViewOnceMedia = async (message, options = {}) => {
     const content = unwrapViewOnce(resolved?.message ?? message?.message ?? message);
     const info = extractViewOnceMedia(content);
     if (!content || !info) {
+        if (message?.key?.isViewOnce) {
+            throw new Boom('WhatsApp did not provide the view-once payload to this companion device; the media cannot be recovered without the message content and media key', {
+                statusCode: 422,
+                data: { key: message.key, reason: 'view-once-payload-unavailable' }
+            });
+        }
         throw new Boom('Not a view-once media message', { statusCode: 400, data: message?.key });
     }
     const { key: mediaKeyName, type, media } = info;
