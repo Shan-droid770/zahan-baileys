@@ -97,6 +97,8 @@ test('audioPlayerHtml embeds media, thumbnail, seek and volume controls without 
     assert.match(html, /data:image\/jpeg;base64,/);
     assert.match(html, /id="seek"/);
     assert.match(html, /id="volume"/);
+    assert.match(html, /audio\{display:none\}/, 'the audio source stays hidden so the card grid only lays out visible controls');
+
     assert.match(html, /&lt;Summer Track&gt;/);
     assert.equal(checkHtmlApp(html, { height: 300 }).ok, true);
     assert.throws(() => audioPlayerHtml({ audio: 'https://example.com/song.ogg' }), /remote URLs do not work/);
