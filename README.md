@@ -2109,7 +2109,7 @@ await MB.sendHtmlApp(sock, m.chat, readFileSync('./dino.html', 'utf8'), {
 MB.sendHtmlApp(sock, jid, html, options?) => Promise<WAMessage>
 ```
 
-Runnable game examples are in [`examples/html-games/`](./examples/html-games/): Tic Tac Toe, Memory Match, Reflex Tap, Connect Four, Snake, and Quick Math. Send one as a WhatsApp-rendered mini app:
+Runnable game examples are in [`examples/html-games/`](./examples/html-games/): Tic Tac Toe (versus AI), Memory Match, Reflex Tap, Connect Four, Snake, Quick Math, Mini Racing, 2048, and Space Shooter. Send one as a WhatsApp-rendered mini app:
 
 ```js
 import { readFile } from 'node:fs/promises'
