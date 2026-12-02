@@ -1267,7 +1267,7 @@ class AIRich extends BaseBuilder {
 		this._unsupportedTypeAlert = !!unsupportedTypeAlert;
 		this._dynamic = !!dynamic;
 		this._responseId = crypto.randomUUID();
-		this._botResponseId = crypto.randomUUID();
+		this._botResponseId = this._responseId;
 		this._lastMessageKey = null;
 		this._footerSections = [];
 		this._botMetadataExtra = {};
@@ -1412,12 +1412,14 @@ class AIRich extends BaseBuilder {
 			throw new TypeError('ID must be a string');
 		}
 		this._responseId = id;
+		this._botResponseId = id;
 
 		return this._dropSignature();
 	}
 
 	refreshResponseId() {
 		this._responseId = crypto.randomUUID();
+		this._botResponseId = this._responseId;
 
 		return this._dropSignature();
 	}
@@ -1426,15 +1428,14 @@ class AIRich extends BaseBuilder {
 		if (typeof id !== 'string') {
 			throw new TypeError('ID must be a string');
 		}
+		this._responseId = id;
 		this._botResponseId = id;
 
-		return this;
+		return this._dropSignature();
 	}
 
 	refreshBotResponseId() {
-		this._botResponseId = crypto.randomUUID();
-
-		return this;
+		return this.refreshResponseId();
 	}
 
 	createAlert(type) {
@@ -2228,7 +2229,6 @@ class AIRich extends BaseBuilder {
 
 		if (this._dynamic && !this._signedUnifiedResponse) {
 			this.refreshResponseId();
-			this.refreshBotResponseId();
 		}
 
 		const carriesMetaSignature = !!this._signedVerificationMetadata;
@@ -2256,8 +2256,8 @@ class AIRich extends BaseBuilder {
 						...(this._title ? { messageDisclaimerText: this._title } : {}),
 						...notif,
 						...(verificationField ? { verificationMetadata: verificationField } : {}),
-						botResponseId: this._botResponseId,
 						...this._botMetadataExtra,
+						botResponseId: this._responseId,
 					},
 				},
 				...this._extraPayload,
@@ -2271,8 +2271,8 @@ class AIRich extends BaseBuilder {
 								: includesUnifiedResponse
 								? Buffer.from(
 										Toolkit.stringifyEscaped({
-											response_id: this._responseId,
 											...this._responseMeta,
+											response_id: this._responseId,
 											sections,
 											...(footerSections.length ? { footer_sections: footerSections } : {}),
 											...(embeddedScreens.length ? { embedded_screens: embeddedScreens } : {}),

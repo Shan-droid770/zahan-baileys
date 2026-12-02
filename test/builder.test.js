@@ -818,6 +818,7 @@ test('html-section', async () => {
     assert.equal('verificationMetadata' in meta, false, 'the default omits the proof so the state is UNKNOWN, not the maskable FAILED');
 
     const decoded = decodeAIRich({ message: calls[0].message });
+    assert.equal(meta.botResponseId, decoded.responseId, 'HTML app botResponseId must match the unified response_id after dynamic refresh');
     assert.deepEqual(decoded.typenames, [AI_RICH_HTML_PRIMITIVE]);
     assert.deepEqual(decoded.layouts, ['Single']);
     assert.equal(decoded.sections[0].view_model.primitive.payload, html);
