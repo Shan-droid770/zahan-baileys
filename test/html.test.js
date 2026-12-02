@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HTML_APP_BYTE_LIMIT, checkHtmlApp, HTML_APP_BYTE_BUDGET } from '../src/Utils/html-app.js';
 import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
 import { AIRich, ContentValidationError } from '../src/MessageBuilder/index.js';
 import { audioPlayerHtml, botMediaMetadata, decodeAIRich, prepareFileArtifact, sendHtmlArtifact, dataUri, htmlMedia } from '../src/MessageBuilder/extras.js';
 import { htmlMultiplayerPrelude, withHtmlMultiplayer } from '../src/Utils/html-multiplayer.js';
@@ -66,6 +67,22 @@ test('html-app-guard', async () => {
     assert.match(embedded.warnings.join(' '), /embedded media/);
 
     assert.throws(() => checkHtmlApp(null), TypeError);
+});
+
+test('all bundled HTML games pass the WhatsApp mini-app guard and have valid inline scripts', async () => {
+    const directory = new URL('../examples/html-games/', import.meta.url);
+    const files = (await readdir(directory)).filter(name => name.endsWith('.html')).sort();
+    assert.equal(files.length, 9);
+    for (const file of files) {
+        const html = await readFile(new URL(file, directory), 'utf8');
+        const report = checkHtmlApp(html, { height: file === 'snake.html' ? 440 : file === '2048.html' ? 445 : file === 'mini-racing.html' ? 430 : file === 'tic-tac-toe.html' ? 360 : 400 });
+        assert.equal(report.ok, true, `${file}: ${report.problems.join('; ')}`);
+        const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
+        assert.ok(scripts.length, `${file} should contain an inline game script`);
+        for (const match of scripts) {
+            assert.doesNotThrow(() => new Function(match[1]), `${file} has valid JavaScript`);
+        }
+    }
 });
 
 test('audioPlayerHtml embeds media, thumbnail, seek and volume controls without external requests', () => {

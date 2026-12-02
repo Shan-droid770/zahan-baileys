@@ -253,7 +253,7 @@ Video conversion requires FFmpeg on `PATH`. The WebP and audio outputs default t
 
 ## HTML mini apps and audio player
 
-`MB.sendHtmlApp` renders a self-contained HTML app inside WhatsApp. The repository includes six touch-friendly examples under `examples/html-games/` (Tic Tac Toe, Memory Match, Reflex Tap, Connect Four, Snake, and Quick Math). For an offline music-card player, `MB.audioPlayerHtml` embeds audio plus optional thumbnail artwork and provides play/pause, seeking, elapsed time, and volume controls:
+`MB.sendHtmlApp` renders a self-contained HTML app inside WhatsApp. The repository includes nine touch-friendly examples under `examples/html-games/` (Tic Tac Toe versus AI, Memory Match, Reflex Tap, Connect Four, Snake, Quick Math, Mini Racing, 2048, and Space Shooter). For an offline music-card player, `MB.audioPlayerHtml` embeds audio plus optional thumbnail artwork and provides play/pause, seeking, elapsed time, and volume controls:
 
 ```js
 import { readFile } from 'node:fs/promises'
