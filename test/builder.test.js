@@ -779,6 +779,11 @@ test('html-section', async () => {
     assert.ok(locked.includes('<' + '/script>'));
     assert.equal(lockHeight(300) + '<b>x</b>', locked);
 
+    const fullDocument = htmlSection('<!doctype html><html><head><title>Player</title></head><body>app</body></html>', { height: 300 }).view_model.primitive.payload;
+    assert.ok(fullDocument.startsWith('<!doctype html>'), 'height styles must not precede a full document doctype');
+    assert.match(fullDocument, /<style>html,body/);
+    assert.match(fullDocument, /<\/head><body>app/);
+
     assert.throws(() => htmlSection('<b>x</b>', { height: 0 }), TypeError);
     assert.throws(() => htmlSection('<b>x</b>', { height: -5 }), TypeError);
     assert.throws(() => htmlSection('<b>x</b>', { height: 'tall' }), TypeError);
