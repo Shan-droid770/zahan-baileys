@@ -712,6 +712,17 @@ await manager.shutdown()                    // also clears every reconnect timer
 
 `401` / `403` / `419` closes are treated as logged out and are never reconnected. A successful `open` resets the backoff counter. `stop()` bumps a generation counter and detaches only the manager's own listeners, so a late `close` from an old socket cannot schedule a reconnect or double-save credentials.
 
+Per-account **pause/resume** and **health** round out the lifecycle:
+
+```js
+await manager.pause('sales')        // closes the socket, suppresses reconnects, keeps registration
+await manager.health('sales')       // { state: 'paused', paused, errors, resources: null, ... }
+await manager.resume('sales')       // reconnects with a fresh backoff counter
+await manager.healthAll()           // health snapshots for every session
+```
+
+`pause(id)` returns `false` when already paused, `resume(id)` returns `false` when not paused. A paused session ignores `connection.update` closes and never schedules a reconnect until resumed. `health()` merges the descriptor with a defensive per-session resource snapshot (`getResourceUsage`, performance stats, plugin stats, auto-backup stats — each `null` when unavailable or throwing), and every session accumulates an `errors` count.
+
 Standalone building blocks: `makeMultiSessionManager`, `createConcurrencyLimiter`, `createSharedGroupMetadataCache`, `normalizeReconnectOptions`, and `reconnectDelay`.
 
 ---

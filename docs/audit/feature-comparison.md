@@ -202,23 +202,25 @@ Inspected: repo tarball for structure comparison only.
 |---|---|
 | Multi-file / single-file / MongoDB / SQLite / custom adapters | **Implemented** (+ Postgres, MySQL, Redis, NekoDB) |
 | Encrypted session storage | **Implemented** (Auth Vault, AES-256-GCM + scrypt, AAD-bound) |
-| Automatic session backups | **Missing** (manual `exportSession`/`importSession`/`restoreSession` only) |
+| Automatic session backups | **Implemented** (`createSessionAutoBackup` scheduler + `sock.sessionAutoBackup`) |
 | Session restoration / migration | **Implemented** (`restoreSession`, `migrateMultiFileSession`) |
 | Backup integrity verification | **Implemented** (`sessionBackupFingerprint`, vault record binding) |
 | Atomic credential writes | **Implemented** (rename-based writes in file adapters; verify per adapter during implementation) |
 | Encryption key rotation | **Implemented** (`vault.rotate()`) |
 | Session corruption detection | **Implemented** (vault `damaged`/`plaintext` error codes) |
 | Session export/import | **Implemented** |
-| Automatic backup cleanup / rotation | **Missing** |
+| Automatic backup cleanup / rotation | **Implemented** (bounded `keep`, oldest-first rotation) |
 
 ### Phase 4 — Multi-session manager
 
 **Implemented**: `makeMultiSessionManager` / `createSessionManager` with registry,
 per-session state, concurrency limiter, reconnect backoff with jitter, shared group
 metadata cache with invalidation, error hooks, stats, event fan-out with subscription
-teardown. Gaps to close: per-session **pause/resume**, **health monitoring** hooks and
-**per-session resource usage** reporting (partially via `sock.getResourceUsage`), and
-listener fault isolation (see Phase 2).
+teardown. **Closed since the audit**: per-session `pause()`/`resume()` (paused sessions
+suppress reconnects), `health()`/`healthAll()` (descriptor + defensive per-session
+resource snapshot from `getResourceUsage`/performance/plugins/auto-backup stats), and
+per-session `errors` counters. Listener fault isolation landed with the Phase 2
+performance engine.
 
 ### Phase 5 — Message builder / AI rich
 
@@ -234,8 +236,9 @@ pin/unpin, keep) through the content pipeline. No action required beyond docs.
 **Implemented**: `sendHtmlApp` with byte budget (960 KB), `checkHtmlApp` validation,
 AndroidBridge primitive, embedded media via data URIs (`htmlMedia`), auto-height and
 scroll-control helpers, `sendHtmlDocument`/`sendHtmlArtifact` fallbacks, multiplayer
-prelude, HTML games examples. Gap: no chainable `HtmlApp` class API (the brief's
-proposed ergonomics) — a thin wrapper is additive and safe.
+prelude, HTML games examples. **Closed since the audit**: chainable `HtmlApp` /
+`HtmlMiniApp` builder (`src/Utils/html-app-builder.js`) over the tested `sendHtmlApp`
+pipeline, with `htmlPageTemplate` and a `check()` report.
 
 ### Phase 7 — WhatsApp API expansion
 
@@ -261,7 +264,8 @@ done during implementation; core is present.
 
 **Implemented**: full `.d.ts` coverage, `node:test` suite, typed errors in builder
 (`AIRichError` family), resource/queue/cache stats, docs site tooling.
-**Missing**: plugin architecture, middleware, connection diagnostics bundle.
+**Closed since the audit**: plugin manager with fault isolation, message middleware
+chain, and `sock.diagnose()` connection diagnostics bundle (`src/Utils/plugins.js`).
 
 ### Phases 10–12
 
@@ -272,6 +276,9 @@ cover the new surfaces.
 ---
 
 ## 4. Implementation plan derived from this audit
+
+> **Progress:** items 1–5 are implemented, tested and committed; item 6 (tests +
+> benchmarks) and item 7 (docs) are tracked per-feature and extended in this branch.
 
 Priority order (correctness and compatibility first):
 

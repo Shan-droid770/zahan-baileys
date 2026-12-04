@@ -276,3 +276,78 @@ test('shared group metadata cache can be disabled', async () => {
     assert.equal(manager.invalidateGroupMetadata('120363@g.us'), false);
     await manager.shutdown();
 });
+
+test('pause stops reconnects and resume restarts the session', async () => {
+    const { manager, scheduler, sockets } = makeManager();
+    await manager.add('paused-one', { sessionId: 'paused-one' });
+    const first = sockets[0];
+    assert.equal(manager.get('paused-one').paused, false);
+    assert.equal(await manager.pause('paused-one'), true);
+    assert.equal(await manager.pause('paused-one'), false);
+    assert.equal(first.ended, true);
+    assert.equal(manager.get('paused-one').state, 'paused');
+    assert.equal(manager.get('paused-one').paused, true);
+    first.emit('connection.update', { connection: 'close', lastDisconnect: { error: new Error('gone') } });
+    await scheduler.fire();
+    assert.equal(manager.get('paused-one').state, 'paused');
+    assert.equal(sockets.length, 1);
+    const resumed = await manager.resume('paused-one');
+    assert.equal(resumed.user.id, 'paused-one@s.whatsapp.net');
+    assert.equal(sockets.length, 2);
+    assert.equal(manager.get('paused-one').state, 'connecting');
+    assert.equal(manager.get('paused-one').paused, false);
+    assert.equal(await manager.resume('paused-one'), false);
+    await assert.rejects(() => manager.pause('missing'), /not registered/);
+    await assert.rejects(() => manager.resume('missing'), /not registered/);
+    await manager.shutdown();
+});
+
+test('pause and resume fire hooks', async () => {
+    const events = [];
+    const { manager } = makeManager({
+        hooks: {
+            onPause: id => events.push(['pause', id]),
+            onResume: id => events.push(['resume', id])
+        }
+    });
+    await manager.add('hooked', { sessionId: 'hooked' });
+    await manager.pause('hooked');
+    await manager.resume('hooked');
+    assert.deepEqual(events, [['pause', 'hooked'], ['resume', 'hooked']]);
+    await manager.shutdown();
+});
+
+test('health reports descriptor plus per-session resources', async () => {
+    const { manager, sockets } = makeManager();
+    await manager.add('healthy', { sessionId: 'healthy' });
+    const sock = sockets[0];
+    sock.getResourceUsage = async () => ({ heapUsedMB: 12.5 });
+    sock.performance = { stats: () => ({ mode: 'balanced' }) };
+    const report = await manager.health('healthy');
+    assert.equal(report.id, 'healthy');
+    assert.equal(report.paused, false);
+    assert.equal(report.socket, undefined);
+    assert.equal(report.resources.resources.heapUsedMB, 12.5);
+    assert.deepEqual(report.resources.performance, { mode: 'balanced' });
+    assert.equal(report.resources.plugins, null);
+    await manager.pause('healthy');
+    const pausedReport = await manager.health('healthy');
+    assert.equal(pausedReport.resources, null);
+    const all = await manager.healthAll();
+    assert.equal(all.length, 1);
+    await assert.rejects(() => manager.health('missing'), /not registered/);
+    await manager.shutdown();
+});
+
+test('error counters roll up per session', async () => {
+    const failed = makeMultiSessionManager({
+        makeSocket: async () => {
+            throw new Error('factory down');
+        },
+        logger: quietLogger
+    });
+    await assert.rejects(() => failed.add('broken', {}), /factory down/);
+    assert.equal(failed.get('broken').errors, 1);
+    assert.equal(failed.stats().failures, 1);
+    await failed.shutdown();
+});
