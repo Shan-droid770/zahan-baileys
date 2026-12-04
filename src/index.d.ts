@@ -18,6 +18,7 @@ import type { StatusSendOptions } from './Utils/status-send.js';
 import type { AnyMessageContent, CheckNumbersOptions, ContactCheckResult, DownloadMediaHelperOptions, DownloadMediaOptions, MediaDownloadType, SendMessageOptions, SendQueueStats, SoundStickerContent } from './Types/Content.js';
 import type { ViewOnceRetrievalOptions, ViewOnceStore } from './Utils/view-once.js';
 import type { getResourceUsage, trimMemory } from './Utils/resource-guard.js';
+import type { PerformanceManager, PerformanceStats } from './Utils/performance.js';
 import type { MultiSessionManager, MultiSessionManagerOptions } from './Utils/multi-session-manager.js';
 import type { SessionRecoveryRequest, SessionRecoveryResult, SessionRecoveryStats } from './Utils/session-recovery.js';
 type BaseWASocket = ReturnType<typeof baseMakeWASocket>;
@@ -67,6 +68,8 @@ export type WASocket = BaseWASocket & {
     stopViewOnceRetrieval: () => void;
     getResourceUsage: typeof getResourceUsage;
     trimMemory: typeof trimMemory;
+    performance: PerformanceManager;
+    groupMetadataCacheStats: () => Record<string, any> | null;
     recoverSession: (jid: string, request?: SessionRecoveryRequest) => Promise<SessionRecoveryResult>;
     recoverSessions: (jids: string[], request?: SessionRecoveryRequest) => Promise<{
         results: SessionRecoveryResult[];

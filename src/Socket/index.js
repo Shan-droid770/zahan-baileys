@@ -12,6 +12,8 @@ import { bindVoiceRecognition } from '../Utils/voice-recognition.js';
 import { bindViewOnceCache, bindViewOnceRetrieval, downloadViewOnceMedia, hasDownloadableViewOnceMedia, isViewOnceMessage, makeViewOnceStore, normalizeViewOnceOptions, openViewOnceMedia, resolveViewOnceMessage } from '../Utils/view-once.js';
 import { bindResourceGuard } from '../Utils/resource-guard.js';
 import { makeChannelStatusSender, makeStatusSender } from '../Utils/status-send.js';
+import { createSharedGroupMetadataCache } from '../Utils/group-metadata-cache.js';
+import { applyPerformanceProfileConfig, createPerformanceManager } from '../Utils/performance.js';
 import { makeCommunitiesSocket } from './communities.js';
 
 const makeWASocket = (config) => {
@@ -24,12 +26,29 @@ const makeWASocket = (config) => {
         max: viewOnceOptions.cacheSize,
         ttlMs: viewOnceOptions.ttlMs
     });
+    const performanceInput = newConfig.performance;
+    const performanceManager = createPerformanceManager({
+        logger: newConfig.logger,
+        profile: typeof performanceInput === 'string' ? performanceInput : newConfig.performanceProfile,
+        ...(performanceInput && typeof performanceInput === 'object' ? performanceInput : {})
+    });
     const socketConfig = {
         ...newConfig,
-        viewOnceStore
+        viewOnceStore,
+        performanceManager
     };
+    applyPerformanceProfileConfig(socketConfig, config, performanceManager.settings);
+    const groupCacheInput = newConfig.groupMetadataCache;
+    if (groupCacheInput !== false && performanceManager.settings.groupMetadataCache) {
+        socketConfig.sharedGroupMetadataCache = createSharedGroupMetadataCache(
+            groupCacheInput && typeof groupCacheInput === 'object'
+                ? { ...performanceManager.settings.groupMetadataCache, ...groupCacheInput }
+                : performanceManager.settings.groupMetadataCache);
+    }
     const sock = makeCommunitiesSocket(socketConfig);
     sock.viewOnceStore = viewOnceStore;
+    sock.performance = performanceManager;
+    sock.groupMetadataCacheStats = () => socketConfig.sharedGroupMetadataCache?.stats() ?? null;
     sock.getMessage = newConfig.getMessage;
     bindVoiceRecognition(sock, socketConfig);
     const sendMessage = sock.sendMessage.bind(sock);
@@ -163,6 +182,8 @@ const makeWASocket = (config) => {
         if (!viewOnceOptions.store) {
             viewOnceStore.clear?.();
         }
+        socketConfig.sharedGroupMetadataCache?.clear?.();
+        performanceManager.destroy();
     });
     bindResourceGuard(sock, newConfig);
     if (newConfig.AnchorGuard) {

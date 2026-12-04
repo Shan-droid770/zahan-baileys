@@ -21,6 +21,7 @@ const BUFFERABLE_EVENT = [
 const BUFFERABLE_EVENT_SET = new Set(BUFFERABLE_EVENT);
 
 export const DEFAULT_MAX_EVENT_LISTENERS = 64;
+const MAX_REPORTED_LISTENER_ERRORS = 10;
 
 export const makeEventBuffer = (logger, maxListeners = DEFAULT_MAX_EVENT_LISTENERS) => {
     const ev = new EventEmitter();
@@ -31,12 +32,38 @@ export const makeEventBuffer = (logger, maxListeners = DEFAULT_MAX_EVENT_LISTENE
     let bufferTimeout = null;
     let flushPendingTimeout = null;
     let bufferCount = 0;
+    let listenerErrors = 0;
+    const reportedListenerErrors = new Map();
     const MAX_HISTORY_CACHE_SIZE = 10000;
     const BUFFER_TIMEOUT_MS = 30000;
 
+    const dispatchIsolated = (event, payload) => {
+        if (event === 'error') {
+            ev.emit(event, payload);
+            return;
+        }
+        const listeners = ev.rawListeners(event);
+        if (!listeners.length) {
+            return;
+        }
+        for (const listener of listeners.slice()) {
+            try {
+                listener.call(ev, payload);
+            }
+            catch (error) {
+                listenerErrors++;
+                const reported = reportedListenerErrors.get(event) ?? 0;
+                if (reported < MAX_REPORTED_LISTENER_ERRORS) {
+                    reportedListenerErrors.set(event, reported + 1);
+                    logger.error?.({ event, error: error?.message ?? String(error) }, 'event listener threw and was isolated');
+                }
+            }
+        }
+    };
+
     ev.on('event', (map) => {
         for (const event in map) {
-            ev.emit(event, map[event]);
+            dispatchIsolated(event, map[event]);
         }
     });
     function buffer() {
@@ -136,6 +163,12 @@ export const makeEventBuffer = (logger, maxListeners = DEFAULT_MAX_EVENT_LISTENE
         isBuffering() {
             return isBuffering;
         },
+        stats: () => ({
+            buffering: isBuffering,
+            buffered: bufferCount,
+            listenerErrors,
+            maxListeners: ev.getMaxListeners()
+        }),
         buffer,
         flush,
         createBufferedFunction(work) {
@@ -195,6 +228,8 @@ export const makeEventBuffer = (logger, maxListeners = DEFAULT_MAX_EVENT_LISTENE
             data = makeBufferData();
             isBuffering = false;
             bufferCount = 0;
+            listenerErrors = 0;
+            reportedListenerErrors.clear();
 
             ev.removeAllListeners();
             logger.debug('Event buffer destroyed');

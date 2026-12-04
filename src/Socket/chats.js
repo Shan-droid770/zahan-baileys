@@ -1148,6 +1148,9 @@ export const makeChatsSocket = (config) => {
         await Promise.all([fetchProps(), fetchBlocklist(), fetchPrivacySettings()]);
     };
     const upsertMessage = ev.createBufferedFunction(async (msg, type) => {
+        if (config.performanceManager?.isDuplicateMessage(msg, type)) {
+            return;
+        }
         if (config.viewOnceStore && msg?.message && msg?.key?.remoteJid && msg.key.remoteJid !== 'status@broadcast' && isViewOnceMessage(msg.message)) {
             config.viewOnceStore.remember(msg);
         }

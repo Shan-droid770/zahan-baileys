@@ -186,6 +186,7 @@ New here? This is the whole library in one view. Each row links to the section t
 - [Calls](#-calls)
 - [Profile Photos](#-profile-photos)
 - [Low-Memory Mode (512 MB)](#-low-memory-mode-512-mb)
+  - [Performance profiles](docs/en/performance.md)
 - [Useful Exports](#-useful-exports)
 - [Updating the WhatsApp Web Version](#-updating-the-whatsapp-web-version)
 - [Scheduled Messages](#-scheduled-messages)
@@ -4791,6 +4792,20 @@ const guard = async () => {
 
 The socket ships with a resource guard and bounded caches so a bot can run on a 512 MB panel. Defaults
 already apply; the options below let you tighten them further.
+
+For the full performance toolkit — named profiles (`nano`, `low-memory`, `balanced`, `high-performance`),
+message deduplication, request coalescing, lazy logging, and `sock.performance.stats()` — see the
+[Performance configuration guide](docs/en/performance.md). Quick version:
+
+```js
+const sock = makeWASocket({ auth: state, performanceProfile: 'nano' })
+// or tune individual knobs:
+const sock2 = makeWASocket({
+  auth: state,
+  performanceProfile: 'high-performance',
+  performance: { dedupe: { ttlMs: 45000, max: 5000 }, memoryMonitorMs: 30000 }
+})
+```
 
 ```js
 const socket = makeWASocket({

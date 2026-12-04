@@ -31,6 +31,28 @@ export const GROUP_METADATA_CACHE_DEFAULTS = Object.freeze({
     maxEntries: 1000
 })
 
+export const applyGroupMetadataUpdates = (cache, payload) => {
+    if (!cache || typeof cache.set !== 'function') {
+        return 0;
+    }
+    const updates = Array.isArray(payload) ? payload : [payload];
+    let applied = 0;
+    for (const update of updates) {
+        const jid = update?.id;
+        if (typeof jid !== 'string' || !jid) {
+            continue;
+        }
+        if (isUsableGroupMetadata(update)) {
+            cache.set(jid, update);
+        }
+        else {
+            cache.invalidate(jid);
+        }
+        applied++;
+    }
+    return applied;
+}
+
 export const createSharedGroupMetadataCache = (options = {}) => {
     const settings = { ...GROUP_METADATA_CACHE_DEFAULTS }
     for (const key of ['ttlMs', 'staleMs', 'maxEntries']) {

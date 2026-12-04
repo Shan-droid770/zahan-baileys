@@ -4,6 +4,7 @@ export function makeEventBuffer(logger: any, maxListeners?: number): {
     process(handler: any): () => void;
     emit(event: any, evData: any): any;
     isBuffering(): boolean;
+    stats(): { buffering: boolean; buffered: number; listenerErrors: number; maxListeners: number };
     buffer: () => void;
     flush: () => boolean;
     createBufferedFunction(work: any): (...args: any[]) => Promise<any>;

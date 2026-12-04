@@ -394,6 +394,9 @@ export const makeMultiSessionManager = (options = {}) => {
             if (sessionConfig.sessionRecovery === undefined) {
                 sessionConfig.sessionRecovery = { autoRecoverMacErrors: true };
             }
+            if (!groupMetadataCache && sessionConfig.groupMetadataCache === undefined) {
+                sessionConfig.groupMetadataCache = false;
+            }
             const userCachedGroupMetadata = typeof sessionConfig.cachedGroupMetadata === 'function'
                 ? sessionConfig.cachedGroupMetadata
                 : undefined;

@@ -56,3 +56,4 @@ export * from "./view-once.js";
 export * from "./status-media.js";
 export * from "./status-send.js";
 export * from "./resource-guard.js";
+export * from "./performance.js";
