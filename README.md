@@ -166,6 +166,7 @@ New here? This is the whole library in one view. Each row links to the section t
 - [Rich Link Cards](#-rich-link-cards)
 - [Integrated MessageBuilder](#-integrated-messagebuilder)
   - [Payment requests & chat themes](docs/en/payments-and-themes.md)
+  - [Plugins, middleware & diagnostics](docs/en/plugins-and-middleware.md)
 - [Buttons, Lists, Carousels](#-buttons-lists-carousels)
 - [AIRich](#-airich)
 - [A2UI Cards](#-a2ui-cards)
@@ -194,6 +195,7 @@ New here? This is the whole library in one view. Each row links to the section t
 - [Modern WhatsApp Message APIs](#-modern-whatsapp-message-apis)
 - [Account Security](#-account-security)
 - [Account Health Signals](#-account-health-signals)
+- [Plugins & Middleware](#-plugins--middleware)
 - [Troubleshooting](#-troubleshooting)
 - [Credits](#-credits)
 
@@ -4815,6 +4817,47 @@ const guard = async () => {
   return { send: true, remaining: cap.remaining }
 }
 ```
+
+---
+
+## 🧩 Plugins & Middleware
+
+Extend the socket without forking it. Plugins have a `start`/`stop` lifecycle and subscribe to socket events with full fault isolation — a throwing listener never breaks dispatch and is counted per plugin. Middleware is a transform pipeline for outgoing message content. `sock.diagnose()` returns one JSON-safe operational snapshot.
+
+```js
+const sock = makeWASocket({
+  auth,
+  logger,
+  plugins: [{
+    name: 'anti-link',
+    events: ['messages.upsert'],
+    onEvent(event, { messages }) {
+      for (const message of messages ?? []) {
+        if (message.key?.fromMe === false && /https?:\/\//i.test(message.message?.conversation ?? '')) {
+          console.log('link detected from', message.pushName)
+        }
+      }
+    }
+  }]
+})
+
+sock.plugins.list()          // [{ name, started, events, errors }]
+console.log(JSON.stringify(await sock.diagnose(), null, 2))
+```
+
+```js
+import { createMessageMiddlewareChain } from 'zahan-baileys'
+
+const chain = createMessageMiddlewareChain({ logger })
+chain.use(content => ({ ...content, linkPreview: false }))
+
+const send = async (jid, content, options) => {
+  const final = await chain.apply(jid, content)
+  return final === false ? null : sock.sendMessage(jid, final, options)
+}
+```
+
+Full guide: [Plugins, middleware & diagnostics](docs/en/plugins-and-middleware.md).
 
 ---
 

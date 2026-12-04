@@ -54,6 +54,18 @@ const makeWASocket = (config) => {
     sock.groupMetadataCacheStats = () => socketConfig.sharedGroupMetadataCache?.stats() ?? null;
     bindChatTheme(sock);
     bindPaymentActions(sock);
+    const pluginManager = createPluginManager({ logger: newConfig.logger });
+    sock.plugins = pluginManager;
+    sock.diagnose = () => collectSocketDiagnostics(sock);
+    const pluginConfigs = newConfig.plugins;
+    if (Array.isArray(pluginConfigs)) {
+        for (const entry of pluginConfigs) {
+            pluginManager.use(entry, undefined, sock);
+        }
+    }
+    sock.registerSocketEndHandler(() => {
+        pluginManager.stopAll().catch(() => undefined);
+    });
     const autoBackupConfig = newConfig.sessionAutoBackup;
     if (autoBackupConfig && autoBackupConfig !== false) {
         const autoBackup = createSessionAutoBackup({
