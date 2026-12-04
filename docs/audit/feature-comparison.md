@@ -250,8 +250,16 @@ polls, event messages, view-once, sound stickers, VoIP.
 
 **Missing (protocol-verified against toxic-baileys + Zahan's own WAProto):**
 chat theme/wallpaper setters; payment request/send/decline/cancel/invite senders.
-**Requires investigation before adoption:** AI groups IQs, interop API, group status V2
-overlap, sticker-pack sender parity, WS option changes.
+**Resolved since the audit:** sticker-pack sender parity — Zahan already builds and
+sends `stickerPackMessage` in its core pipeline (`prepareStickerPackMessage` in
+`src/Utils/messages.js`): 1–60 sticker validation, cover→WebP via sharp/jimp, tray
+icon, 252×252 thumbnail, animated/emoji/accessibility support, encrypted
+`sticker-pack` upload and media caching. It is a superset of the toxic-baileys
+`sendStickerPack` reference, so nothing was ported and no code changed.
+
+**Requires investigation before adoption (deliberately deferred — no verified live
+protocol source, per the "don't invent protocol methods" rule):** AI groups IQs,
+interop API, group status V2 overlap, WS option changes.
 
 ### Phase 8 — Media engine
 
