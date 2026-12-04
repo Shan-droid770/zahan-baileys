@@ -164,8 +164,36 @@ lookup per message.
 ### Memory bound
 
 500,000 `markSeen` insertions against a `max: 2000` dedupe cache: entries stay at
-2,000 and the GC-stable heap delta is **0.26 MB** — the cache cannot grow without
+2,000 and the GC-stable heap delta is **0.25 MB** — the cache cannot grow without
 bound, by construction.
+
+### Plugin dispatch with fault isolation (100,000 events)
+
+| Scenario | Total | Per event |
+|---|---|---|
+| 2 plugins, one throws on every event | 777 ms | 7.77 µs |
+
+All 100,000 failures were contained and counted (`errors: 100000`), dispatch never
+crashed, and the throwing listener cannot affect the other plugin or the socket.
+
+### Message middleware chain (200,000 applies)
+
+| Middlewares | Total | Per apply |
+|---|---|---|
+| 0 | 51 ms | 0.26 µs |
+| 3 | 165 ms | 0.82 µs |
+| 10 | 304 ms | 1.52 µs |
+
+### Group metadata cache (100,000 gets over 400 groups, cap 500)
+
+99,600 cache hits, 400 misses, 400 fetches executed (one per distinct group), 48 ms
+total (0.48 µs/get) with 400 entries retained. Duplicate concurrent gets for the
+same group are coalesced into a single fetch.
+
+### Session auto backup (20 sealed backups)
+
+20 sealed backups (scrypt key derivation + AES-256-GCM + atomic disk write):
+**6.5 ms per backup** on average, read-back verified with intact pre-keys.
 
 > These are micro-benchmarks of local code paths. They deliberately say nothing
 > about end-to-end WhatsApp latency, which depends on the network and the server.
