@@ -1,6 +1,6 @@
 {
   "name": "zahan-baileys",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zahan Baileys — a modern WhatsApp Multi-Device library for Node.js with an integrated MessageBuilder, interactive messages, channels and VoIP support. Maintained by SAHAN OFC in Sri Lanka.",
   "main": "src/index.js",
   "types": "src/index.d.ts",

@@ -17,6 +17,7 @@ import { applyPerformanceProfileConfig, createPerformanceManager } from '../Util
 import { bindChatTheme } from '../Utils/chat-theme.js';
 import { bindPaymentActions } from '../Utils/payment-send.js';
 import { createSessionAutoBackup } from '../Utils/session-auto-backup.js';
+import { createPluginManager, collectSocketDiagnostics } from '../Utils/plugins.js';
 import { makeCommunitiesSocket } from './communities.js';
 
 const makeWASocket = (config) => {
