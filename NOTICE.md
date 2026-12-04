@@ -3,7 +3,7 @@
 **Zahan Baileys** (`zahan-baileys`) is an independently maintained Baileys
 distribution, maintained by **SAHAN OFC** in **Sri Lanka**.
 
-- Version: 1.0.0
+- Version: 1.0.1
 - Official website: <https://www.sahanhost.qzz.io>
 - Repository: <https://github.com/Shan-droid770/zahan-baileys>
 
