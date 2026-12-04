@@ -57,3 +57,5 @@ export * from './status-media.js';
 export * from './status-send.js';
 export * from './resource-guard.js';
 export * from './performance.js';
+export * from './chat-theme.js';
+export * from './payment-send.js';

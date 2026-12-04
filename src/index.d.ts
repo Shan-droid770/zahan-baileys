@@ -70,6 +70,17 @@ export type WASocket = BaseWASocket & {
     trimMemory: typeof trimMemory;
     performance: PerformanceManager;
     groupMetadataCacheStats: () => Record<string, any> | null;
+    setChatTheme: (jid: string, theme: string | Record<string, any>, options?: Record<string, any>) => Promise<any>;
+    setChatThemeColor: (jid: string, colors?: Record<string, any>, options?: Record<string, any>) => Promise<any>;
+    setChatStockTheme: (jid: string, stock?: { stockImageId?: string; dimLevel?: number }, options?: Record<string, any>) => Promise<any>;
+    setChatDefaultWallpaper: (jid: string, options?: { isDoodleEnabled?: boolean }, relayOptions?: Record<string, any>) => Promise<any>;
+    clearChatTheme: (jid: string, options?: Record<string, any>) => Promise<any>;
+    setChatWallpaper: (jid: string, image: Buffer | { url: string } | Record<string, any>, options?: Record<string, any>) => Promise<any>;
+    requestPayment: (jid: string, options: { amount: number; currency: string; note?: string; from?: string; expiry?: Date | number; background?: Record<string, any>; relayOptions?: Record<string, any> }) => Promise<any>;
+    sendPayment: (jid: string, options: { requestMessageKey: { id: string; remoteJid: string; fromMe?: boolean; participant?: string }; note?: string; background?: Record<string, any>; transactionData?: string; relayOptions?: Record<string, any> }) => Promise<any>;
+    declinePaymentRequest: (jid: string, requestMessageKey: { id: string; remoteJid: string; fromMe?: boolean; participant?: string }, options?: { relayOptions?: Record<string, any> }) => Promise<any>;
+    cancelPaymentRequest: (jid: string, requestMessageKey: { id: string; remoteJid: string; fromMe?: boolean; participant?: string }, options?: { relayOptions?: Record<string, any> }) => Promise<any>;
+    sendPaymentInvite: (jid: string, options?: { serviceType?: number; expiry?: Date | number; relayOptions?: Record<string, any> }) => Promise<any>;
     recoverSession: (jid: string, request?: SessionRecoveryRequest) => Promise<SessionRecoveryResult>;
     recoverSessions: (jids: string[], request?: SessionRecoveryRequest) => Promise<{
         results: SessionRecoveryResult[];

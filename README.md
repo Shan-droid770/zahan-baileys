@@ -165,6 +165,7 @@ New here? This is the whole library in one view. Each row links to the section t
 - [External Ad Reply](#-external-ad-reply)
 - [Rich Link Cards](#-rich-link-cards)
 - [Integrated MessageBuilder](#-integrated-messagebuilder)
+  - [Payment requests & chat themes](docs/en/payments-and-themes.md)
 - [Buttons, Lists, Carousels](#-buttons-lists-carousels)
 - [AIRich](#-airich)
 - [A2UI Cards](#-a2ui-cards)
@@ -1375,6 +1376,13 @@ await sock.sendMessage(jid, {
 `splitId` is required and is referenced by update messages. Participants default to `PENDING`, and `createdAt` is stamped for you. Reminders default to `ACTIVE` and accept `WEEKLY`, `BI_WEEKLY`, `MONTHLY`, or `QUARTERLY`. Read them back with `readSplitPayment(msg)`, `readPaymentReminder(msg)`, `money(amount, code)`, and `readMoney(value)`.
 
 These are ordinary messages sent by your own account. They do **not** move money and are not network-enforced payment requests — treat the split card as a note.
+
+For real WhatsApp payment flow messages (request/pay/decline/cancel/invite with the required `messageSecret`), see [Payment messages and chat themes](docs/en/payments-and-themes.md):
+
+```js
+await sock.requestPayment(jid, { amount: 2500, currency: 'LKR', note: 'for the hosting bill' })
+await sock.sendPayment(jid, { requestMessageKey, note: 'thanks' })
+```
 
 ---
 

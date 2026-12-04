@@ -14,6 +14,8 @@ import { bindResourceGuard } from '../Utils/resource-guard.js';
 import { makeChannelStatusSender, makeStatusSender } from '../Utils/status-send.js';
 import { createSharedGroupMetadataCache } from '../Utils/group-metadata-cache.js';
 import { applyPerformanceProfileConfig, createPerformanceManager } from '../Utils/performance.js';
+import { bindChatTheme } from '../Utils/chat-theme.js';
+import { bindPaymentActions } from '../Utils/payment-send.js';
 import { makeCommunitiesSocket } from './communities.js';
 
 const makeWASocket = (config) => {
@@ -49,6 +51,8 @@ const makeWASocket = (config) => {
     sock.viewOnceStore = viewOnceStore;
     sock.performance = performanceManager;
     sock.groupMetadataCacheStats = () => socketConfig.sharedGroupMetadataCache?.stats() ?? null;
+    bindChatTheme(sock);
+    bindPaymentActions(sock);
     sock.getMessage = newConfig.getMessage;
     bindVoiceRecognition(sock, socketConfig);
     const sendMessage = sock.sendMessage.bind(sock);
