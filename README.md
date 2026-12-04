@@ -237,7 +237,10 @@ Use the package under its own name:
 }
 ```
 
-This package is ESM-first, so use `import` syntax instead of `require()`.
+This package is ESM-first. `import` works on every supported Node.js (20+).
+`require('zahan-baileys')` also works on Node.js ≥ 20.19 / ≥ 22.12 through
+`require(esm)`; on older Node 20.x, load it with `await import('zahan-baileys')`
+from CommonJS instead.
 
 ### Panel deployment and dotenv
 

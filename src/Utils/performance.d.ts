@@ -40,7 +40,7 @@ export interface PerformanceStats {
     coalescing: { enabled: boolean; calls: number; coalesced: number; completed: number; failed: number; inFlight: number };
     memory: { heapUsed: number; heapTotal: number; rss: number; peakHeapUsed: number; samples: number } | null;
 }
-export interface PerformanceManager extends PerformanceProfileOverrides {
+export interface PerformanceManager {
     profile: string;
     settings: PerformanceProfileSettings;
     dedupe: MessageDeduplicator | null;

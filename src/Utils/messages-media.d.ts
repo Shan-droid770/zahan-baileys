@@ -67,7 +67,7 @@ export function getStream(item: any, opts: any): Promise<{
     type: string;
 }>;
 export function getHttpStream(url: any, options?: {}): Promise<any>;
-export function encryptedStream(media: any, mediaType: any, { logger, saveOriginalFileIfRequired, opts }?: {}): Promise<{
+export function encryptedStream(media: any, mediaType: any, options?: { logger?: any; saveOriginalFileIfRequired?: boolean; opts?: any }): Promise<{
     mediaKey: any;
     originalFilePath: any;
     encFilePath: any;
@@ -86,7 +86,7 @@ export function downloadContentFromMessage({ mediaKey, directPath, url }: {
 export function downloadEncryptedContent(downloadUrl: any, { cipherKey, iv }: {
     cipherKey: any;
     iv: any;
-}, { startByte, endByte, options }?: {}): Promise<any>;
+}, range?: { startByte?: number; endByte?: number; options?: any }): Promise<any>;
 export function uploadWithNodeHttp({ url, filePath, headers, timeoutMs, agent }: {
     url: any;
     filePath: any;
