@@ -45143,9 +45143,9 @@ export const proto = $root.proto = (() => {
             if (m.instantImageMessage != null && Object.hasOwnProperty.call(m, "instantImageMessage"))
                 $root.proto.Message.ImageMessage.encode(m.instantImageMessage, w.uint32(1082).fork()).ldelim();
             if (m.requestLocationMessage != null && Object.hasOwnProperty.call(m, "requestLocationMessage"))
-                $root.proto.Message.RequestLocationMessage.encode(m.requestLocationMessage, w.uint32(1090).fork()).ldelim();
+                $root.proto.Message.FutureProofMessage.encode(m.requestLocationMessage, w.uint32(1090).fork()).ldelim();
             if (m.requestLocationUpdateMessage != null && Object.hasOwnProperty.call(m, "requestLocationUpdateMessage"))
-                $root.proto.Message.RequestLocationUpdateMessage.encode(m.requestLocationUpdateMessage, w.uint32(1106).fork()).ldelim();
+                $root.proto.Message.FutureProofMessage.encode(m.requestLocationUpdateMessage, w.uint32(1106).fork()).ldelim();
             return w;
         };
 
@@ -45631,11 +45631,11 @@ export const proto = $root.proto = (() => {
                         break;
                     }
                 case 136: {
-                        m.requestLocationMessage = $root.proto.Message.RequestLocationMessage.decode(r, r.uint32(), undefined, n + 1);
+                        m.requestLocationMessage = $root.proto.Message.FutureProofMessage.decode(r, r.uint32(), undefined, n + 1);
                         break;
                     }
                 case 138: {
-                        m.requestLocationUpdateMessage = $root.proto.Message.RequestLocationUpdateMessage.decode(r, r.uint32(), undefined, n + 1);
+                        m.requestLocationUpdateMessage = $root.proto.Message.FutureProofMessage.decode(r, r.uint32(), undefined, n + 1);
                         break;
                     }
                 default:
@@ -46240,12 +46240,12 @@ export const proto = $root.proto = (() => {
             if (d.requestLocationMessage != null) {
                 if (typeof d.requestLocationMessage !== "object")
                     throw TypeError(".proto.requestLocationMessage: object expected");
-                m.requestLocationMessage = $root.proto.Message.RequestLocationMessage.fromObject(d.requestLocationMessage, n + 1);
+                m.requestLocationMessage = $root.proto.Message.FutureProofMessage.fromObject(d.requestLocationMessage, n + 1);
             }
             if (d.requestLocationUpdateMessage != null) {
                 if (typeof d.requestLocationUpdateMessage !== "object")
                     throw TypeError(".proto.requestLocationUpdateMessage: object expected");
-                m.requestLocationUpdateMessage = $root.proto.Message.RequestLocationUpdateMessage.fromObject(d.requestLocationUpdateMessage, n + 1);
+                m.requestLocationUpdateMessage = $root.proto.Message.FutureProofMessage.fromObject(d.requestLocationUpdateMessage, n + 1);
             }
             return m;
         };
@@ -46840,12 +46840,12 @@ export const proto = $root.proto = (() => {
                     d._instantImageMessage = "instantImageMessage";
             }
             if (m.requestLocationMessage != null && m.hasOwnProperty("requestLocationMessage")) {
-                d.requestLocationMessage = $root.proto.Message.RequestLocationMessage.toObject(m.requestLocationMessage, o);
+                d.requestLocationMessage = $root.proto.Message.FutureProofMessage.toObject(m.requestLocationMessage, o);
                 if (o.oneofs)
                     d._requestLocationMessage = "requestLocationMessage";
             }
             if (m.requestLocationUpdateMessage != null && m.hasOwnProperty("requestLocationUpdateMessage")) {
-                d.requestLocationUpdateMessage = $root.proto.Message.RequestLocationUpdateMessage.toObject(m.requestLocationUpdateMessage, o);
+                d.requestLocationUpdateMessage = $root.proto.Message.FutureProofMessage.toObject(m.requestLocationUpdateMessage, o);
                 if (o.oneofs)
                     d._requestLocationUpdateMessage = "requestLocationUpdateMessage";
             }

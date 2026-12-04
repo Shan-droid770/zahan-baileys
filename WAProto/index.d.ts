@@ -6177,8 +6177,8 @@ export namespace proto {
 
     interface IMessage {
         instantImageMessage?: (proto.Message.IImageMessage|null);
-        requestLocationMessage?: (proto.Message.IRequestLocationMessage|null);
-        requestLocationUpdateMessage?: (proto.Message.IRequestLocationUpdateMessage|null);
+        requestLocationMessage?: (proto.Message.IFutureProofMessage|null);
+        requestLocationUpdateMessage?: (proto.Message.IFutureProofMessage|null);
         botGroupParticipantMessage?: (proto.Message.IFutureProofMessage|null);
         audioStickerMessage?: (proto.Message.IFutureProofMessage|null);
         acp2SettingMessage?: (proto.Message.IFutureProofMessage|null);
@@ -6299,8 +6299,8 @@ export namespace proto {
 
     class Message implements IMessage {
         public instantImageMessage?: (proto.Message.IImageMessage|null);
-        public requestLocationMessage?: (proto.Message.IRequestLocationMessage|null);
-        public requestLocationUpdateMessage?: (proto.Message.IRequestLocationUpdateMessage|null);
+        public requestLocationMessage?: (proto.Message.IFutureProofMessage|null);
+        public requestLocationUpdateMessage?: (proto.Message.IFutureProofMessage|null);
         public botGroupParticipantMessage?: (proto.Message.IFutureProofMessage|null);
         public audioStickerMessage?: (proto.Message.IFutureProofMessage|null);
         public acp2SettingMessage?: (proto.Message.IFutureProofMessage|null);

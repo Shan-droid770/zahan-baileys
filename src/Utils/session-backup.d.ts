@@ -29,6 +29,14 @@ export function collectSessionKeys(authState: any, options?: SessionBackupOption
 export function serializeSession(authState: any, options?: SessionBackupOptions): Promise<SessionBackupPayload>;
 export function exportSession(authState: any, options?: SessionBackupOptions): Promise<string>;
 export function importSession(blob: string, options?: SessionBackupOptions): Promise<SessionBackupPayload>;
+export function applySessionPayload(authState: any, payload: SessionBackupPayload, options?: SessionBackupOptions & {
+    replaceCreds?: boolean;
+}): Promise<{
+    creds: boolean;
+    types: string[];
+    keyCount: number;
+    missing: string[];
+}>;
 export function restoreSession(authState: any, blob: string, options?: SessionBackupOptions & {
     replaceCreds?: boolean;
 }): Promise<{

@@ -102,6 +102,51 @@ await restrictSessionPermissions('./session')
 await assertAccountSecurity({ authState: state, vault, sessionPath: './session' })
 ```
 
+## Automatic backups
+
+The socket can seal a fresh session backup on a timer, rotate old ones away, and
+verify integrity before anything is restored. Backups are written atomically
+(temp file + rename, `0600` permissions) and every file carries a SHA-256
+fingerprint of its payload; a modified or truncated backup is rejected on read.
+
+```js
+const sock = makeWASocket({
+  auth: state,
+  sessionAutoBackup: {
+    dir: './session-backups',
+    secret: process.env.SESSION_BACKUP_SECRET, // seals every backup with the Auth Vault
+    intervalMs: 6 * 60 * 60 * 1000,            // every 6 hours
+    keep: 5                                     // rotation: newest 5 survive
+  }
+})
+
+await sock.sessionAutoBackup.backupNow('deploy') // on-demand backup
+await sock.sessionAutoBackup.list()              // [{ name, createdAt, sealed, valid, ... }]
+console.log(sock.sessionAutoBackup.stats())
+```
+
+Restore from one (the fingerprint is verified before anything is applied):
+
+```js
+import { applySessionPayload } from 'zahan-baileys'
+
+const payload = await sock.sessionAutoBackup.readBackup('zaback-1700000000000-ab12.json')
+await applySessionPayload(state, payload)
+```
+
+Security properties:
+
+- Without a `vault`/`secret`/`passphrase`, creation throws unless you pass
+  `allowPlain: true` explicitly — plain backups store credentials unencrypted,
+  the same exposure as a multi-file session, and must be a conscious choice.
+- The encryption secret is never written into a backup file; sealed backups
+  contain only the vault-sealed blob.
+- The timer is `unref`'d, coalesces concurrent backups, honours `minIntervalMs`,
+  and is torn down automatically when the socket ends.
+
+`createSessionAutoBackup({ authState, dir, ... })` also works standalone, with
+injectable `now`, `random` and `scheduler` for testing.
+
 ## SQLite
 
 Keys live in a real database, so concurrent reads and large key sets stay fast. Needs `better-sqlite3` v11, v12, or v13.

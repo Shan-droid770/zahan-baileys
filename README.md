@@ -165,6 +165,8 @@ New here? This is the whole library in one view. Each row links to the section t
 - [External Ad Reply](#-external-ad-reply)
 - [Rich Link Cards](#-rich-link-cards)
 - [Integrated MessageBuilder](#-integrated-messagebuilder)
+  - [Payment requests & chat themes](docs/en/payments-and-themes.md)
+  - [Plugins, middleware & diagnostics](docs/en/plugins-and-middleware.md)
 - [Buttons, Lists, Carousels](#-buttons-lists-carousels)
 - [AIRich](#-airich)
 - [A2UI Cards](#-a2ui-cards)
@@ -186,12 +188,14 @@ New here? This is the whole library in one view. Each row links to the section t
 - [Calls](#-calls)
 - [Profile Photos](#-profile-photos)
 - [Low-Memory Mode (512 MB)](#-low-memory-mode-512-mb)
+  - [Performance profiles](docs/en/performance.md)
 - [Useful Exports](#-useful-exports)
 - [Updating the WhatsApp Web Version](#-updating-the-whatsapp-web-version)
 - [Scheduled Messages](#-scheduled-messages)
 - [Modern WhatsApp Message APIs](#-modern-whatsapp-message-apis)
 - [Account Security](#-account-security)
 - [Account Health Signals](#-account-health-signals)
+- [Plugins & Middleware](#-plugins--middleware)
 - [Troubleshooting](#-troubleshooting)
 - [Credits](#-credits)
 
@@ -233,7 +237,10 @@ Use the package under its own name:
 }
 ```
 
-This package is ESM-first, so use `import` syntax instead of `require()`.
+This package is ESM-first. `import` works on every supported Node.js (20+).
+`require('zahan-baileys')` also works on Node.js ≥ 20.19 / ≥ 22.12 through
+`require(esm)`; on older Node 20.x, load it with `await import('zahan-baileys')`
+from CommonJS instead.
 
 ### Panel deployment and dotenv
 
@@ -707,6 +714,17 @@ await manager.shutdown()                    // also clears every reconnect timer
 ```
 
 `401` / `403` / `419` closes are treated as logged out and are never reconnected. A successful `open` resets the backoff counter. `stop()` bumps a generation counter and detaches only the manager's own listeners, so a late `close` from an old socket cannot schedule a reconnect or double-save credentials.
+
+Per-account **pause/resume** and **health** round out the lifecycle:
+
+```js
+await manager.pause('sales')        // closes the socket, suppresses reconnects, keeps registration
+await manager.health('sales')       // { state: 'paused', paused, errors, resources: null, ... }
+await manager.resume('sales')       // reconnects with a fresh backoff counter
+await manager.healthAll()           // health snapshots for every session
+```
+
+`pause(id)` returns `false` when already paused, `resume(id)` returns `false` when not paused. A paused session ignores `connection.update` closes and never schedules a reconnect until resumed. `health()` merges the descriptor with a defensive per-session resource snapshot (`getResourceUsage`, performance stats, plugin stats, auto-backup stats — each `null` when unavailable or throwing), and every session accumulates an `errors` count.
 
 Standalone building blocks: `makeMultiSessionManager`, `createConcurrencyLimiter`, `createSharedGroupMetadataCache`, `normalizeReconnectOptions`, and `reconnectDelay`.
 
@@ -1374,6 +1392,13 @@ await sock.sendMessage(jid, {
 `splitId` is required and is referenced by update messages. Participants default to `PENDING`, and `createdAt` is stamped for you. Reminders default to `ACTIVE` and accept `WEEKLY`, `BI_WEEKLY`, `MONTHLY`, or `QUARTERLY`. Read them back with `readSplitPayment(msg)`, `readPaymentReminder(msg)`, `money(amount, code)`, and `readMoney(value)`.
 
 These are ordinary messages sent by your own account. They do **not** move money and are not network-enforced payment requests — treat the split card as a note.
+
+For real WhatsApp payment flow messages (request/pay/decline/cancel/invite with the required `messageSecret`), see [Payment messages and chat themes](docs/en/payments-and-themes.md):
+
+```js
+await sock.requestPayment(jid, { amount: 2500, currency: 'LKR', note: 'for the hosting bill' })
+await sock.sendPayment(jid, { requestMessageKey, note: 'thanks' })
+```
 
 ---
 
@@ -2081,6 +2106,29 @@ await MB.sendA2UI(sock, jid, [
 ---
 
 ## 🌐 HTML Mini Apps
+
+### `HtmlApp` builder
+
+```js
+import { HtmlApp } from 'zahan-baileys'
+
+const app = new HtmlApp()
+  .setTitle('ZAHAN APP')
+  .setHeight(300)
+  .setHtml('<h1>Hello World</h1>')
+  .addStyle('h1 { color: #25D366; font-family: sans-serif; }')
+  .addScript('console.log("running inside WhatsApp")')
+
+const report = app.check()          // byte budget + WebView compatibility report
+await app.send(sock, jid)           // sends as an HTML mini app
+await app.sendAsDocument(sock, jid, { fileName: 'app.html' }) // or as a plain .html document
+```
+
+Every setter returns the instance, `setHtml` replaces the document while `addHtml`,
+`addStyle` and `addScript` append fragments in order, `setAutoHeight(true)` lets the
+page report its own height through the Android bridge, and `htmlPageTemplate()`
+produces a full standalone document. The builder is a thin, typed wrapper over the
+`sendHtmlApp` pipeline below — same guards, same byte budget, same rendering.
 
 ### `sendHtmlApp`
 
@@ -4786,11 +4834,66 @@ const guard = async () => {
 
 ---
 
+## 🧩 Plugins & Middleware
+
+Extend the socket without forking it. Plugins have a `start`/`stop` lifecycle and subscribe to socket events with full fault isolation — a throwing listener never breaks dispatch and is counted per plugin. Middleware is a transform pipeline for outgoing message content. `sock.diagnose()` returns one JSON-safe operational snapshot.
+
+```js
+const sock = makeWASocket({
+  auth,
+  logger,
+  plugins: [{
+    name: 'anti-link',
+    events: ['messages.upsert'],
+    onEvent(event, { messages }) {
+      for (const message of messages ?? []) {
+        if (message.key?.fromMe === false && /https?:\/\//i.test(message.message?.conversation ?? '')) {
+          console.log('link detected from', message.pushName)
+        }
+      }
+    }
+  }]
+})
+
+sock.plugins.list()          // [{ name, started, events, errors }]
+console.log(JSON.stringify(await sock.diagnose(), null, 2))
+```
+
+```js
+import { createMessageMiddlewareChain } from 'zahan-baileys'
+
+const chain = createMessageMiddlewareChain({ logger })
+chain.use(content => ({ ...content, linkPreview: false }))
+
+const send = async (jid, content, options) => {
+  const final = await chain.apply(jid, content)
+  return final === false ? null : sock.sendMessage(jid, final, options)
+}
+```
+
+Full guide: [Plugins, middleware & diagnostics](docs/en/plugins-and-middleware.md).
+
+---
+
 ## 🐞 Troubleshooting
 ## 🪶 Low-Memory Mode (512 MB)
 
 The socket ships with a resource guard and bounded caches so a bot can run on a 512 MB panel. Defaults
 already apply; the options below let you tighten them further.
+
+For the full performance toolkit — named profiles (`nano`, `low-memory`, `balanced`, `high-performance`),
+message deduplication, request coalescing, lazy logging, and `sock.performance.stats()` — see the
+[Performance configuration guide](docs/en/performance.md). Quick version:
+
+```js
+const sock = makeWASocket({ auth: state, performanceProfile: 'nano' })
+// or tune individual knobs:
+const sock2 = makeWASocket({
+  auth: state,
+  performanceProfile: 'high-performance',
+  performance: { dedupe: { ttlMs: 45000, max: 5000 }, memoryMonitorMs: 30000 }
+})
+```
 
 ```js
 const socket = makeWASocket({

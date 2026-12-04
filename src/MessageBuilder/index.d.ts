@@ -105,8 +105,6 @@ export declare class AIRich extends BaseBuilder {
   static readonly DEFAULT_BOT_JID: string;
   static readonly MAP_DELTA: number;
   static readonly LAYOUT_FIELDS: Readonly<Record<string, string>>;
-  static readonly SECTION_TYPENAME: string;
-  static readonly UNIFIED_RESPONSE_TYPENAME: string;
   static tokenizer(code: string, lang?: string): any;
   static toTableMetadata(rows: any[], options?: Record<string, any>): any;
   static generateVerificationMetadata(): any;

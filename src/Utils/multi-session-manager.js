@@ -172,6 +172,10 @@ export const makeMultiSessionManager = (options = {}) => {
 
     const reportError = (id, error, phase) => {
         counters.failures++;
+        const entry = sessions.get(id);
+        if (entry) {
+            entry.errors++;
+        }
         log.warn({ id, phase, error: error?.message ?? String(error) }, 'multi-session error');
         try {
             hooks.onError?.(id, error, phase);
@@ -209,8 +213,10 @@ export const makeMultiSessionManager = (options = {}) => {
     const descriptor = (entry) => ({
         id: entry.id,
         state: entry.state,
+        paused: !!entry.paused,
         connected: !!entry.sock && entry.state === 'open',
         attempts: entry.attempts,
+        errors: entry.errors,
         user: entry.sock?.user?.id ?? entry.sock?.authState?.creds?.me?.id,
         startedAt: entry.startedAt,
         openedAt: entry.openedAt,
@@ -219,6 +225,29 @@ export const makeMultiSessionManager = (options = {}) => {
         queued: limiter.pending,
         socket: entry.sock
     });
+
+    const sessionResources = async (entry) => {
+        const sock = entry.sock;
+        if (!sock) {
+            return null;
+        }
+        const safe = async (fn) => {
+            try {
+                return (await fn?.()) ?? null;
+            }
+            catch {
+                return null;
+            }
+        };
+        return {
+            state: entry.state,
+            uptimeMs: entry.openedAt ? now() - entry.openedAt : undefined,
+            resources: await safe(() => sock.getResourceUsage?.()),
+            performance: await safe(() => sock.performance?.stats?.()),
+            plugins: await safe(() => sock.plugins?.stats?.()),
+            autoBackup: await safe(() => sock.sessionAutoBackup?.stats?.())
+        };
+    };
 
     const detach = (entry) => {
         const sock = entry.sock;
@@ -236,7 +265,7 @@ export const makeMultiSessionManager = (options = {}) => {
     };
 
     const scheduleReconnect = (entry) => {
-        if (!reconnectSettings.enabled || shuttingDown || !entry.active) {
+        if (!reconnectSettings.enabled || shuttingDown || !entry.active || entry.paused) {
             return;
         }
         entry.attempts++;
@@ -394,6 +423,9 @@ export const makeMultiSessionManager = (options = {}) => {
             if (sessionConfig.sessionRecovery === undefined) {
                 sessionConfig.sessionRecovery = { autoRecoverMacErrors: true };
             }
+            if (!groupMetadataCache && sessionConfig.groupMetadataCache === undefined) {
+                sessionConfig.groupMetadataCache = false;
+            }
             const userCachedGroupMetadata = typeof sessionConfig.cachedGroupMetadata === 'function'
                 ? sessionConfig.cachedGroupMetadata
                 : undefined;
@@ -516,8 +548,10 @@ export const makeMultiSessionManager = (options = {}) => {
             sock: null,
             state: 'idle',
             active: true,
+            paused: false,
             generation: 0,
             attempts: 0,
+            errors: 0,
             listeners: [],
             timer: undefined,
             startPromise: undefined,
@@ -550,6 +584,69 @@ export const makeMultiSessionManager = (options = {}) => {
             entry.attempts = 0;
         }
         return start(id);
+    };
+
+    const pause = async (id) => {
+        const entry = sessions.get(id);
+        if (!entry) {
+            throw new Error(`session "${id}" is not registered`);
+        }
+        if (entry.paused) {
+            return false;
+        }
+        entry.paused = true;
+        await stop(id);
+        if (entry) {
+            entry.state = 'paused';
+            entry.active = false;
+        }
+        try {
+            hooks.onPause?.(id);
+        }
+        catch {
+        }
+        return true;
+    };
+
+    const resume = async (id) => {
+        const entry = sessions.get(id);
+        if (!entry) {
+            throw new Error(`session "${id}" is not registered`);
+        }
+        if (!entry.paused) {
+            return false;
+        }
+        entry.paused = false;
+        entry.active = true;
+        entry.attempts = 0;
+        try {
+            hooks.onResume?.(id);
+        }
+        catch {
+        }
+        return start(id);
+    };
+
+    const health = async (id) => {
+        const entry = sessions.get(id);
+        if (!entry) {
+            throw new Error(`session "${id}" is not registered`);
+        }
+        return {
+            ...descriptor(entry),
+            socket: undefined,
+            paused: !!entry.paused,
+            errors: entry.errors,
+            resources: await sessionResources(entry)
+        };
+    };
+
+    const healthAll = async () => {
+        const reports = [];
+        for (const id of sessions.keys()) {
+            reports.push(await health(id));
+        }
+        return reports;
     };
 
     const recover = async (id, jid, request = {}) => {
@@ -651,6 +748,10 @@ export const makeMultiSessionManager = (options = {}) => {
         stop,
         restart,
         remove,
+        pause,
+        resume,
+        health,
+        healthAll,
         get: (id) => {
             const entry = sessions.get(id);
             return entry ? descriptor(entry) : undefined;

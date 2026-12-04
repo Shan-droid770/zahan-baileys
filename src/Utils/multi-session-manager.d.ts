@@ -38,6 +38,8 @@ export interface MultiSessionManagerOptions {
         onClose?: (id: string, update: any) => void;
         onConnectionUpdate?: (id: string, update: any) => void;
         onRecovery?: (id: string, payload: any) => void;
+        onPause?: (id: string) => void;
+        onResume?: (id: string) => void;
     };
 }
 
@@ -45,7 +47,9 @@ export interface MultiSessionDescriptor {
     id: string;
     state: string;
     connected: boolean;
+    paused: boolean;
     attempts: number;
+    errors: number;
     user?: string;
     startedAt?: number;
     openedAt?: number;
@@ -53,6 +57,19 @@ export interface MultiSessionDescriptor {
     lastStatusCode?: number;
     queued: number;
     socket?: any;
+}
+
+export interface MultiSessionResources {
+    state: string;
+    uptimeMs?: number;
+    resources: Record<string, any> | null;
+    performance: Record<string, any> | null;
+    plugins: Record<string, any> | null;
+    autoBackup: Record<string, any> | null;
+}
+
+export interface MultiSessionHealth extends Omit<MultiSessionDescriptor, 'socket'> {
+    resources: MultiSessionResources | null;
 }
 
 export interface MultiSessionStats {
@@ -84,6 +101,10 @@ export interface MultiSessionManager {
     stop(id: string): Promise<boolean>;
     restart(id: string): Promise<any>;
     remove(id: string): Promise<boolean>;
+    pause(id: string): Promise<boolean>;
+    resume(id: string): Promise<any>;
+    health(id: string): Promise<MultiSessionHealth>;
+    healthAll(): Promise<MultiSessionHealth[]>;
     get(id: string): MultiSessionDescriptor | undefined;
     socket(id: string): any;
     list(): MultiSessionDescriptor[];

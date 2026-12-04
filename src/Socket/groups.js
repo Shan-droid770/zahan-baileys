@@ -3,11 +3,13 @@ import { Boom } from '@hapi/boom';
 import { proto } from '../../WAProto/index.js';
 import { WAMessageAddressingMode, WAMessageStubType } from '../Types/index.js';
 import { generateMessageIDV2, unixTimestampSeconds } from '../Utils/index.js';
+import { applyGroupMetadataUpdates } from '../Utils/group-metadata-cache.js';
 import { getBinaryNodeChild, getBinaryNodeChildren, getBinaryNodeChildString, isLidUser, isPnUser, jidEncode, jidNormalizedUser } from '../WABinary/index.js';
 import { makeChatsSocket } from './chats.js';
 export const makeGroupsSocket = (config) => {
     const sock = makeChatsSocket(config);
     const { authState, ev, query, upsertMessage } = sock;
+    const groupMetadataCache = config.sharedGroupMetadataCache ?? null;
     const groupQuery = async (jid, type, content) => query({
         tag: 'iq',
         attrs: {
@@ -18,9 +20,31 @@ export const makeGroupsSocket = (config) => {
         content
     });
     const groupMetadata = async (jid) => {
-        const result = await groupQuery(jid, 'get', [{ tag: 'query', attrs: { request: 'interactive' } }]);
-        return extractGroupMetadata(result);
+        const coalescer = config.performanceManager?.coalescing ? config.performanceManager.coalesce : null;
+        const fetchMetadata = async () => {
+            const result = await groupQuery(jid, 'get', [{ tag: 'query', attrs: { request: 'interactive' } }]);
+            const metadata = extractGroupMetadata(result);
+            groupMetadataCache?.set(jid, metadata);
+            return metadata;
+        };
+        if (!groupMetadataCache || typeof jid !== 'string' || !jid) {
+            return fetchMetadata();
+        }
+        const hit = groupMetadataCache.peek(jid);
+        if (hit?.fresh) {
+            return hit.metadata;
+        }
+        if (hit) {
+            (coalescer ? coalescer(`group-metadata:${jid}`, fetchMetadata) : fetchMetadata()).catch(() => undefined);
+            return hit.metadata;
+        }
+        return coalescer ? coalescer(`group-metadata:${jid}`, fetchMetadata) : fetchMetadata();
     };
+    if (groupMetadataCache) {
+        ev.on('groups.update', payload => {
+            applyGroupMetadataUpdates(groupMetadataCache, payload);
+        });
+    }
     const groupFetchAllParticipating = async () => {
         const result = await query({
             tag: 'iq',
@@ -54,6 +78,9 @@ export const makeGroupsSocket = (config) => {
             }
         }
 
+        if (groupMetadataCache) {
+            applyGroupMetadataUpdates(groupMetadataCache, Object.values(data));
+        }
         sock.ev.emit('groups.update', Object.values(data));
         return data;
     };
