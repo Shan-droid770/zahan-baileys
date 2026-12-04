@@ -60,3 +60,4 @@ export * from "./performance.js";
 export * from "./chat-theme.js";
 export * from "./payment-send.js";
 export * from "./html-app-builder.js";
+export * from "./session-auto-backup.js";

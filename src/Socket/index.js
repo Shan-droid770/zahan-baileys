@@ -16,6 +16,7 @@ import { createSharedGroupMetadataCache } from '../Utils/group-metadata-cache.js
 import { applyPerformanceProfileConfig, createPerformanceManager } from '../Utils/performance.js';
 import { bindChatTheme } from '../Utils/chat-theme.js';
 import { bindPaymentActions } from '../Utils/payment-send.js';
+import { createSessionAutoBackup } from '../Utils/session-auto-backup.js';
 import { makeCommunitiesSocket } from './communities.js';
 
 const makeWASocket = (config) => {
@@ -53,6 +54,25 @@ const makeWASocket = (config) => {
     sock.groupMetadataCacheStats = () => socketConfig.sharedGroupMetadataCache?.stats() ?? null;
     bindChatTheme(sock);
     bindPaymentActions(sock);
+    const autoBackupConfig = newConfig.sessionAutoBackup;
+    if (autoBackupConfig && autoBackupConfig !== false) {
+        const autoBackup = createSessionAutoBackup({
+            authState: newConfig.auth,
+            dir: autoBackupConfig.dir,
+            vault: autoBackupConfig.vault,
+            secret: autoBackupConfig.secret,
+            passphrase: autoBackupConfig.passphrase,
+            logger: newConfig.logger,
+            intervalMs: autoBackupConfig.intervalMs,
+            keep: autoBackupConfig.keep,
+            minIntervalMs: autoBackupConfig.minIntervalMs,
+            prefix: autoBackupConfig.prefix,
+            allowPlain: autoBackupConfig.allowPlain
+        });
+        sock.sessionAutoBackup = autoBackup;
+        autoBackup.start();
+        sock.registerSocketEndHandler?.(() => autoBackup.destroy());
+    }
     sock.getMessage = newConfig.getMessage;
     bindVoiceRecognition(sock, socketConfig);
     const sendMessage = sock.sendMessage.bind(sock);

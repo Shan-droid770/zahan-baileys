@@ -106,11 +106,16 @@ export const importSession = async (blob, options = {}) => {
     return payload;
 };
 
-export const restoreSession = async (authState, blob, options = {}) => {
+export const applySessionPayload = async (authState, payload, options = {}) => {
     if (!authState?.keys || typeof authState.keys.set !== 'function') {
-        throw new TypeError('restoreSession needs an auth state with creds and keys');
+        throw new TypeError('applySessionPayload needs an auth state with creds and keys');
     }
-    const payload = await importSession(blob, options);
+    if (payload?.format !== SESSION_BACKUP_FORMAT) {
+        throw new Error('the payload does not contain a zahan session');
+    }
+    if (Number(payload.version) > SESSION_BACKUP_VERSION) {
+        throw new Error(`the payload was written by a newer version (v${payload.version}); update zahan-baileys to restore it`);
+    }
     const result = { creds: false, types: [], keyCount: 0, missing: payload.missing ?? [] };
     if (payload.creds && options.replaceCreds !== false) {
         for (const key of Object.keys(authState.creds ?? {})) {
@@ -132,6 +137,11 @@ export const restoreSession = async (authState, blob, options = {}) => {
         result.keyCount += ids.length;
     }
     return result;
+};
+
+export const restoreSession = async (authState, blob, options = {}) => {
+    const payload = await importSession(blob, options);
+    return applySessionPayload(authState, payload, options);
 };
 
 export const sessionBackupFingerprint = (blob) => {

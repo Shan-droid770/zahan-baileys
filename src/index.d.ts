@@ -70,6 +70,7 @@ export type WASocket = BaseWASocket & {
     trimMemory: typeof trimMemory;
     performance: PerformanceManager;
     groupMetadataCacheStats: () => Record<string, any> | null;
+    sessionAutoBackup?: import('./Utils/session-auto-backup.js').SessionAutoBackup;
     setChatTheme: (jid: string, theme: string | Record<string, any>, options?: Record<string, any>) => Promise<any>;
     setChatThemeColor: (jid: string, colors?: Record<string, any>, options?: Record<string, any>) => Promise<any>;
     setChatStockTheme: (jid: string, stock?: { stockImageId?: string; dimLevel?: number }, options?: Record<string, any>) => Promise<any>;
