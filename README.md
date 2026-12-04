@@ -2091,6 +2091,29 @@ await MB.sendA2UI(sock, jid, [
 
 ## 🌐 HTML Mini Apps
 
+### `HtmlApp` builder
+
+```js
+import { HtmlApp } from 'zahan-baileys'
+
+const app = new HtmlApp()
+  .setTitle('ZAHAN APP')
+  .setHeight(300)
+  .setHtml('<h1>Hello World</h1>')
+  .addStyle('h1 { color: #25D366; font-family: sans-serif; }')
+  .addScript('console.log("running inside WhatsApp")')
+
+const report = app.check()          // byte budget + WebView compatibility report
+await app.send(sock, jid)           // sends as an HTML mini app
+await app.sendAsDocument(sock, jid, { fileName: 'app.html' }) // or as a plain .html document
+```
+
+Every setter returns the instance, `setHtml` replaces the document while `addHtml`,
+`addStyle` and `addScript` append fragments in order, `setAutoHeight(true)` lets the
+page report its own height through the Android bridge, and `htmlPageTemplate()`
+produces a full standalone document. The builder is a thin, typed wrapper over the
+`sendHtmlApp` pipeline below — same guards, same byte budget, same rendering.
+
 ### `sendHtmlApp`
 
 ```js
