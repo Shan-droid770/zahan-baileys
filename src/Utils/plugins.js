@@ -125,6 +125,13 @@ export const createPluginManager = (options = {}) => {
         }
         entry.stopped = true;
         plugins.delete(name);
+        // drop the error-report throttle entries so repeated plugin churn cannot grow this map
+        const prefix = `${name}:`;
+        for (const key of reported.keys()) {
+            if (key.startsWith(prefix)) {
+                reported.delete(key);
+            }
+        }
         return true;
     };
 

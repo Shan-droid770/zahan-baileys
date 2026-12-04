@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applySessionPayload } from '../src/Utils/session-backup.js';
@@ -269,6 +269,46 @@ test('auto-backup-envelope-format', async () => {
         const listing2 = await backup.list();
         assert.equal(listing2.length, 2);
         assert.equal(listing2.find(entry => entry.name === 'zaback-corrupt.json').corrupted, true);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+test('auto-backup-rejects-missing-fingerprint', async () => {
+    const { state } = makeState();
+    const dir = makeTempDir();
+    try {
+        const backup = createSessionAutoBackup({ authState: state, dir, allowPlain: true, now: makeClock().now });
+        const result = await backup.backupNow();
+        const filePath = join(dir, result.file);
+        const raw = JSON.parse(readFileSync(filePath, 'utf8'));
+        delete raw.fingerprint;
+        writeFileSync(filePath, JSON.stringify(raw));
+        await assert.rejects(() => backup.readBackup(result.file), /integrity check failed/);
+        const listing = await backup.list();
+        assert.equal(listing[0].valid, false);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('auto-backup-rotation-sweeps-stale-temp-files', async () => {
+    const { state } = makeState();
+    const dir = makeTempDir();
+    try {
+        const orphan = join(dir, 'zaback-1500000000000-deadbeef.json.4242.tmp');
+        writeFileSync(orphan, 'partial');
+        const old = (Date.now() / 1000) - 24 * 60 * 60;
+        utimesSync(orphan, old, old);
+        const fresh = join(dir, 'zaback-1500000000001-cafebabe.json.4242.tmp');
+        writeFileSync(fresh, 'partial');
+        const backup = createSessionAutoBackup({ authState: state, dir, allowPlain: true });
+        await backup.backupNow();
+        const stats = backup.stats();
+        assert.equal(stats.tmpSwept, 1);
+        assert.equal(readdirSync(dir).includes('zaback-1500000000000-deadbeef.json.4242.tmp'), false);
+        assert.equal(readdirSync(dir).includes('zaback-1500000000001-cafebabe.json.4242.tmp'), true);
     }
     finally {
         rmSync(dir, { recursive: true, force: true });

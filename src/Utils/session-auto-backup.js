@@ -8,6 +8,8 @@ import { exportSession, importSession, serializeSession } from './session-backup
 
 export const SESSION_AUTO_BACKUP_FORMAT = 'zahan-session-auto';
 export const SESSION_AUTO_BACKUP_VERSION = 1;
+// crashed writers leave partial `.tmp` files behind; rotation sweeps them once they are clearly stale
+const STALE_TMP_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 export const SESSION_AUTO_BACKUP_DEFAULTS = Object.freeze({
     intervalMs: 6 * 60 * 60 * 1000,
@@ -59,6 +61,7 @@ export const createSessionAutoBackup = (options = {}) => {
         backups: 0,
         failures: 0,
         rotations: 0,
+        tmpSwept: 0,
         skipped: 0,
         lastAt: undefined,
         lastFile: undefined,
@@ -119,6 +122,38 @@ export const createSessionAutoBackup = (options = {}) => {
             stats.rotations += removed;
             logger?.debug?.({ removed, keep }, 'session auto backup rotation removed old backups');
         }
+        const swept = await sweepStaleTmpFiles();
+        if (swept) {
+            stats.tmpSwept += swept;
+            logger?.debug?.({ swept }, 'session auto backup rotation swept stale temp files');
+        }
+        return removed;
+    };
+
+    const sweepStaleTmpFiles = async () => {
+        let names;
+        try {
+            names = await readdir(dir);
+        }
+        catch {
+            return 0;
+        }
+        let removed = 0;
+        const cutoff = now() - STALE_TMP_MAX_AGE_MS;
+        for (const name of names) {
+            if (!name.startsWith(`${prefix}-`) || !name.endsWith('.tmp')) {
+                continue;
+            }
+            try {
+                const info = await stat(join(dir, name));
+                if (info.mtimeMs <= cutoff) {
+                    await unlink(join(dir, name));
+                    removed++;
+                }
+            }
+            catch {
+            }
+        }
         return removed;
     };
 
@@ -128,9 +163,15 @@ export const createSessionAutoBackup = (options = {}) => {
         const fileName = `${prefix}-${stamp}-${random(4).toString('hex')}.json`;
         const target = join(dir, fileName);
         const temporary = `${target}.${process.pid}.tmp`;
-        await mkdir(dir, { recursive: true });
-        await writeFile(temporary, text, { mode: 0o600 });
-        await rename(temporary, target);
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        try {
+            await writeFile(temporary, text, { mode: 0o600 });
+            await rename(temporary, target);
+        }
+        catch (error) {
+            await unlink(temporary).catch(() => undefined);
+            throw error;
+        }
         return { name: fileName, path: target, bytes: Buffer.byteLength(text) };
     };
 
@@ -215,8 +256,8 @@ export const createSessionAutoBackup = (options = {}) => {
         if (typeof envelope.payload !== 'string') {
             throw new Error('the backup payload is malformed');
         }
-        if (envelope.fingerprint && sha256(envelope.payload) !== envelope.fingerprint) {
-            throw new Error(`backup integrity check failed for ${nameOrPath}: the file was modified or truncated`);
+        if (!envelope.fingerprint || sha256(envelope.payload) !== envelope.fingerprint) {
+            throw new Error(`backup integrity check failed for ${nameOrPath}: the file is missing its fingerprint or was modified or truncated`);
         }
         if (envelope.sealed) {
             return importSession(envelope.payload, { vault: await resolveVault() });

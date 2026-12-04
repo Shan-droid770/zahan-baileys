@@ -49,6 +49,7 @@ export interface SessionAutoBackupStats {
     backups: number;
     failures: number;
     rotations: number;
+    tmpSwept: number;
     skipped: number;
     lastAt: string | undefined;
     lastFile: string | undefined;

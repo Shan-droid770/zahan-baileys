@@ -95,6 +95,33 @@ test('plugin-async-event-rejection-is-isolated', async () => {
     assert.equal(listing.errors.onEvent, 1);
 });
 
+test('plugin error-report throttle is cleared when a plugin is removed', async () => {
+    const reported = [];
+    const logger = { error(entry) { reported.push(entry); } };
+    const manager = createPluginManager({ logger });
+    const sock = makeSocket();
+    const throwing = {
+        name: 'churny',
+        events: ['messages.upsert'],
+        onEvent() { throw new Error('again'); }
+    };
+    manager.use(throwing, undefined, sock);
+    await Promise.resolve();
+    for (let index = 0; index < 15; index++) {
+        sock.ev.emit('messages.upsert', {});
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reported.length, 10);
+    await manager.remove('churny');
+    manager.use(throwing, undefined, sock);
+    await Promise.resolve();
+    for (let index = 0; index < 15; index++) {
+        sock.ev.emit('messages.upsert', {});
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reported.length, 20);
+});
+
 test('middleware-chain-transforms-and-isolates-failures', async () => {
     const chain = createMessageMiddlewareChain();
     assert.equal(chain.has(), false);
