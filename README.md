@@ -863,7 +863,7 @@ Important event groups:
 
 - **Connection and credentials:** `connection.update`, `creds.update`, `messaging-history.set`, `connection.newMessageCount`.
 - **Messages:** `messages.upsert`, `messages.update`, `messages.delete`, `messages.reaction`, `messages.sticker-reaction`, `messages.media-update`, `message-receipt.update`.
-- **View once:** `viewonce.retrieved`, `viewonce.failed` when the built-in retrieval listener opens or cannot open a view-once message.
+- **View once:** `viewonce.unavailable` when WhatsApp withholds a live view-once payload from this companion; `viewonce.retrieved` and `viewonce.failed` when the retrieval listener opens or cannot open a view-once message.
 - **Chats and contacts:** `chats.upsert`, `chats.update`, `chats.delete`, `contacts.upsert`, `contacts.update`, `presence.update`.
 - **Groups and communities:** `groups.upsert`, `groups.update`, `group-participants.update`, `group.join-request`, `communities.update`.
 - **Channels:** `newsletter.reaction`, `newsletter.view`, `newsletter-participants.update`, `newsletter-settings.update`.
@@ -2855,14 +2855,24 @@ feature stores that payload when someone reacts with **any emoji** or replies to
 default (`viewOnceRetrieval: true`) and uses a bounded, 24-hour cache, so it does not grow with
 traffic.
 
-**Protocol limitation:** Baileys is a Web-class companion. If WhatsApp sends an unavailable marker
-or an empty envelope instead of the view-once payload, the library cannot reconstruct the missing
-media key or decrypt the media. Media re-upload recovery only helps when the payload/key were
-received and the media URL later expires; it does not bypass WhatsApp's companion-device policy. In
-that case Baileys marks `key.isViewOnce` and emits a ciphertext stub with
-`View-once payload unavailable from WhatsApp companion device`; `downloadViewOnce` rejects with
-HTTP-style status `422` and reason `view-once-payload-unavailable`. A bare `Message absent from node`
-remains a generic missing-node stub because the protocol has not identified it as view-once.
+**WhatsApp companion restriction (current protocol):** WhatsApp now withholds new incoming view-once
+payloads from Web-class companions. Instead of `<enc>` with the media and `mediaKey`, the stanza
+carries `<unavailable type="view_once"/>`. WhatsApp Web itself renders *"You received a view once
+photo/video/voice message. For added privacy, you can only open it on your phone."*
+(`WAWebViewOnceSunset.react`), skips placeholder-resend for `view_once_unavailable_fanout`
+(`WAWebNonMessageDataRequestPlaceholderMessageResendUtils.js`), and `WACompanionReg.pb` has no
+pairing capability flag for it. **No version bump, browser spoof, media retry, or re-upload request
+can recover a withheld view-once payload.** Retrieval still works whenever the payload and `mediaKey`
+were actually delivered (for example, already-cached messages or own-device payloads), and sending
+`viewOnce: true` is unaffected.
+
+When `<unavailable type="view_once"/>` arrives, zahan-baileys acks it positively without sending
+Signal retry receipts, placeholder resends, or NACKs (matching `WAWebHandleMsgV2`), marks
+`key.isViewOnce = true` and `unavailableType = 'view_once'`, delivers the stub through
+`messages.upsert`, and emits `viewonce.unavailable` once for live (`notify`) messages.
+`downloadViewOnce` rejects with status `422` and `error.data.reason === 'view-once-payload-unavailable'`,
+and reacting/replying to a remembered withheld stub emits `viewonce.failed` with that same error
+instead of failing silently. Use `isUnavailableViewOnceMessage(msg)` to detect these stubs directly.
 
 ```js
 const socket = makeWASocket({
@@ -2879,21 +2889,30 @@ const socket = makeWASocket({
     singleUse: false,
     recover: true,         // re-request media WhatsApp has already expired
     downloadOptions: {},   // passed to the downloader untouched
-    onRetrieved: ({ key, type, mimetype }) => console.log('opened', key.id, type)
+    onRetrieved: ({ key, type, mimetype }) => console.log('opened', key.id, type),
+    onUnavailable: ({ key, chat }) => console.log('withheld by WhatsApp companion policy', chat, key.id)
   }
 })
 ```
 
 ```js
-// disable it entirely
+// disable the react/reply auto-resend listener entirely (viewonce.unavailable still fires)
 makeWASocket({ auth: state, viewOnceRetrieval: false })
 ```
 
-Listen for the event instead of using the callback:
+Listen for events instead of using callbacks:
 
 ```js
 socket.ev.on('viewonce.retrieved', ({ key, chat, type }) => console.log(chat, key.id, type))
 socket.ev.on('viewonce.failed', ({ key, error }) => console.log('could not open', key.id, error.message))
+
+// Typical bot response under the current companion policy: ask for a normal resend or alert the owner
+socket.ev.on('viewonce.unavailable', async ({ key, chat }) => {
+  if (key.fromMe) return
+  await socket.sendMessage(chat, {
+    text: 'WhatsApp only delivers view-once media to phones now. Please resend it as a normal photo/video.'
+  })
+})
 ```
 
 Open media yourself:

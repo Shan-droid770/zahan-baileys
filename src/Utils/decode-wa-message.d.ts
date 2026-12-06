@@ -16,7 +16,9 @@ export function decodeMessageNode(stanza: any, meId: any, meLid: any): {
             participantAlt: any;
             participantUsername: any;
             addressingMode: any;
+            isViewOnce?: boolean;
         };
+        unavailableType?: string;
         category: any;
         messageTimestamp: number;
         pushName: any;
@@ -39,6 +41,7 @@ export function extractNewsletterMessageMeta(stanza: any): {
     originalTimestamp?: number;
 } | undefined;
 export const NO_MESSAGE_FOUND_ERROR_TEXT: "Message absent from node";
+export const VIEW_ONCE_UNAVAILABLE_TEXT: "View-once payload unavailable from WhatsApp companion device";
 export const MISSING_KEYS_ERROR_TEXT: "Key used already or never filled";
 export const ACCOUNT_RESTRICTED_TEXT: "Your account has been restricted";
 export namespace DECRYPTION_RETRY_CONFIG {
@@ -88,7 +91,9 @@ export function decryptMessageNode(stanza: any, meId: any, meLid: any, repositor
             participantAlt: any;
             participantUsername: any;
             addressingMode: any;
+            isViewOnce?: boolean;
         };
+        unavailableType?: string;
         category: any;
         messageTimestamp: number;
         pushName: any;

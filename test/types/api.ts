@@ -23,6 +23,8 @@ import makeWASocket, {
     createSharedGroupMetadataCache,
     getStickerReaction,
     isStickerReactionMessage,
+    isUnavailableViewOnceMessage,
+    VIEW_ONCE_UNAVAILABLE_TEXT,
     normalizeStickerReactionKey,
     updateMessageWithStickerReaction
 } from '../../src/index.js';
@@ -50,6 +52,8 @@ const parsedStickerReaction: StickerReaction | undefined = getStickerReaction({ 
 const stickerReactionFlag: boolean = isStickerReactionMessage({});
 const stickerReactionUpdate: StickerReactionUpdate = { key: targetKey, stickerReaction: { key: { ...targetKey, id: 'REACT1' }, revoked: true } };
 updateMessageWithStickerReaction({}, stickerReactionUpdate.stickerReaction);
+const withheldViewOnce: boolean = isUnavailableViewOnceMessage({ key: { ...targetKey, isViewOnce: true } });
+const withheldText: "View-once payload unavailable from WhatsApp companion device" = VIEW_ONCE_UNAVAILABLE_TEXT;
 const playerHtml: string = audioPlayerHtml({ audio: Buffer.from('opus'), thumbnail: Buffer.from('jpg'), title: 'Track' });
 const sentLegacy = socket.sendMessage('94770000000@s.whatsapp.net', 'plain text', legacy);
 const labeled = socket.sendAiMessage('94770000000@s.whatsapp.net', content);
@@ -95,4 +99,4 @@ const stopVoCache = bindViewOnceCache(socket);
 const voHydrated: Promise<boolean> = hydrateQuotedViewOnce({ key: {}, message: {} }, { store: socket.viewOnceStore });
 const voDownloadable: boolean = hasDownloadableViewOnceMedia({});
 
-export const _unused = [sent, soundContent, sentSound, sentVideoSound, stickerAudio, stickerReactContent, sentStickerReact, sentReactSticker, sentEmojiReact, sentStickerHelper, sentStickerAlias, normalizedTargetKey, parsedStickerReaction, stickerReactionFlag, stickerReactionUpdate, playerHtml, sentLegacy, labeled, bufferDownload, streamDownload, reupload, clearedCache, queueStats, flushing, checked, cacheStats, exported, imported, restored, recovered, recoveredMany, recoveryStats, errorCode, added, managerSockets, managerStats, managerRecovery, managerWithCache, invalidated, groupCacheStats, sharedCache, cachedGroup, voStoreSize, voResolved, stopVoCache, voHydrated, voDownloadable];
+export const _unused = [sent, soundContent, sentSound, sentVideoSound, stickerAudio, stickerReactContent, sentStickerReact, sentReactSticker, sentEmojiReact, sentStickerHelper, sentStickerAlias, normalizedTargetKey, parsedStickerReaction, stickerReactionFlag, stickerReactionUpdate, withheldViewOnce, withheldText, playerHtml, sentLegacy, labeled, bufferDownload, streamDownload, reupload, clearedCache, queueStats, flushing, checked, cacheStats, exported, imported, restored, recovered, recoveredMany, recoveryStats, errorCode, added, managerSockets, managerStats, managerRecovery, managerWithCache, invalidated, groupCacheStats, sharedCache, cachedGroup, voStoreSize, voResolved, stopVoCache, voHydrated, voDownloadable];

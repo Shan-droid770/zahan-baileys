@@ -315,14 +315,22 @@ A received view-once message can be opened when someone reacts to it with any em
 it, provided WhatsApp delivered the message payload and media key. The listener is on by default and
 answers in the same chat.
 
-**Protocol limitation:** Baileys is a Web-class companion. If WhatsApp sends an unavailable marker
-or empty envelope instead of the payload, Baileys cannot reconstruct the missing media key or decrypt
-the media. Media re-upload recovery only applies after the payload/key were received and the media
-URL later expires; it cannot bypass WhatsApp's companion-device policy. In that case
-`key.isViewOnce` is set, the ciphertext stub parameter is
-`View-once payload unavailable from WhatsApp companion device`, and `downloadViewOnce` rejects with
-status `422` (`view-once-payload-unavailable`). A generic `Message absent from node` does not
-identify the missing message as view-once.
+**WhatsApp companion restriction (current protocol):** WhatsApp now withholds new incoming view-once
+payloads from Web-class companions and sends `<unavailable type="view_once"/>` instead of an `<enc>`
+payload with a `mediaKey`. WhatsApp Web itself shows *"You received a view once photo/video/voice
+message. For added privacy, you can only open it on your phone."* (`WAWebViewOnceSunset.react`),
+never requests a placeholder resend for `view_once_unavailable_fanout`
+(`WAWebNonMessageDataRequestPlaceholderMessageResendUtils.js`), and exposes no pairing capability
+bit for it in `WACompanionReg.pb`. No client flag, version bump, or media retry can restore withheld
+view-once media; only payloads actually delivered with a `mediaKey` (such as cached messages) can be
+opened. Sending view-once messages still works.
+
+For withheld messages the library acks positively without Signal retries, placeholder resends, or
+NACKs, sets `key.isViewOnce = true` and `unavailableType = 'view_once'`, upserts the stub, and emits
+`viewonce.unavailable` once per live (`notify`) message. `isUnavailableViewOnceMessage(msg)` detects
+these stubs. `downloadViewOnce` rejects with status `422` (`view-once-payload-unavailable`), and a
+reaction/reply targeting a withheld stub emits `viewonce.failed` with that reason and calls
+`viewOnceRetrieval.onUnavailable` if configured.
 
 ```js
 makeWASocket({
@@ -343,6 +351,12 @@ const media = await sock.downloadViewOnce({ key, message: msg.message })
 const streamed = await sock.openViewOnce({ key, message: msg.message })
 
 sock.ev.on('viewonce.retrieved', ({ chat, key, type }) => console.log(chat, key.id, type))
+
+sock.ev.on('viewonce.unavailable', async ({ key, chat }) => {
+  if (key.fromMe) return
+  console.log('View-once withheld from companion:', chat, key.id)
+  // Optional: notify the bot owner or ask the sender to resend as normal media
+})
 ```
 
 Set `viewOnceRetrieval: false` to disable it. See

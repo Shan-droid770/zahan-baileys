@@ -1,4 +1,9 @@
 /* Zahan Baileys maintained distribution. Upstream notices and license are preserved in LICENSE and NOTICE.md. */
+export function getUnavailableMessageDisposition(node: any, msg: any): {
+    action: 'ack' | 'placeholder-resend';
+    reason: string;
+    emitUpsert: boolean;
+} | null;
 export function makeMessagesRecvSocket(config: any): {
     sendMessageAck: (node: any, errorCode: any) => Promise<void>;
     sendRetryRequest: (node: any, forceIncludeKeys?: boolean, decryptionError?: Record<string, any>) => Promise<void>;

@@ -139,6 +139,8 @@ export const unwrapViewOnce = (message) => {
 
 export const isViewOnceMessage = (message) => !!unwrapViewOnce(message);
 
+export const isUnavailableViewOnceMessage = (message) => Boolean(message?.key?.isViewOnce === true && !isViewOnceMessage(message?.message ?? message));
+
 export const hasDownloadableViewOnceMedia = (message) => {
     const content = unwrapViewOnce(message?.message ?? message);
     const info = extractViewOnceMedia(content);
@@ -242,34 +244,50 @@ export const makeViewOnceStore = ({ max = DEFAULT_VIEW_ONCE_CACHE_SIZE, ttlMs = 
         }
     };
 
+    const putEntry = (message) => {
+        const normalizedChat = jidNormalizedUser(message.key.remoteJid);
+        const primaryKey = storeKey(normalizedChat, message.key.id);
+        const entry = {
+            key: { ...message.key, remoteJid: normalizedChat },
+            message: message.message
+        };
+        cache.set(primaryKey, entry);
+        let idSet = byId.get(message.key.id);
+        if (!idSet) {
+            idSet = new Set();
+            byId.set(message.key.id, idSet);
+        }
+        idSet.add(primaryKey);
+        if (typeof message.key.remoteJidAlt === 'string' && message.key.remoteJidAlt) {
+            altKeys.set(storeKey(message.key.remoteJidAlt, message.key.id), primaryKey);
+        }
+        pruneStaleIndexes();
+        return true;
+    };
+
     const remember = (message) => {
         const id = message?.key?.id;
         const chat = message?.key?.remoteJid;
         if (!id || !chat || !message?.message || !isViewOnceMessage(message.message)) {
             return false;
         }
-        const normalizedChat = jidNormalizedUser(chat);
-        const primaryKey = storeKey(normalizedChat, id);
-        const existing = cache.get(primaryKey);
+        const existing = cache.get(storeKey(jidNormalizedUser(chat), id));
         if (existing && hasDownloadableViewOnceMedia(existing.message) && !hasDownloadableViewOnceMedia(message.message)) {
             return false;
         }
-        const entry = {
-            key: { ...message.key, remoteJid: normalizedChat },
-            message: message.message
-        };
-        cache.set(primaryKey, entry);
-        let idSet = byId.get(id);
-        if (!idSet) {
-            idSet = new Set();
-            byId.set(id, idSet);
+        return putEntry(message);
+    };
+
+    const rememberUnavailable = (message) => {
+        const id = message?.key?.id;
+        const chat = message?.key?.remoteJid;
+        if (!id || !chat || !isUnavailableViewOnceMessage(message)) {
+            return false;
         }
-        idSet.add(primaryKey);
-        if (typeof message.key.remoteJidAlt === 'string' && message.key.remoteJidAlt) {
-            altKeys.set(storeKey(message.key.remoteJidAlt, id), primaryKey);
+        if (cache.get(storeKey(jidNormalizedUser(chat), id))) {
+            return false;
         }
-        pruneStaleIndexes();
-        return true;
+        return putEntry({ key: message.key, message: undefined });
     };
 
     const get = (jid, id) => {
@@ -364,6 +382,7 @@ export const makeViewOnceStore = ({ max = DEFAULT_VIEW_ONCE_CACHE_SIZE, ttlMs = 
 
     return {
         remember,
+        rememberUnavailable,
         get,
         getById,
         delete: remove,
@@ -409,7 +428,13 @@ const buildCleanViewOnceMedia = (originalMessage, mediaKeyName, media) => {
 
 const resolveTargetsSync = ({ jids, ids, store, messageRetryManager, requireDownloadable = true }) => {
     const matches = (msg) => {
-        if (!msg || !isViewOnceMessage(msg.message ?? msg)) {
+        if (!msg) {
+            return false;
+        }
+        if (isUnavailableViewOnceMessage(msg)) {
+            return !requireDownloadable;
+        }
+        if (!isViewOnceMessage(msg.message ?? msg)) {
             return false;
         }
         return !requireDownloadable || hasDownloadableViewOnceMedia(msg.message ?? msg);
@@ -471,6 +496,17 @@ const resolveTargetsAsync = async ({ jids, ids, participant, store, messageRetry
                     id,
                     ...(participant ? { participant } : {})
                 });
+                if (!requireDownloadable && isUnavailableViewOnceMessage(loaded)) {
+                    const unavailableEntry = {
+                        key: {
+                            ...loaded.key,
+                            remoteJid: jidNormalizedUser(loaded.key.remoteJid || jid)
+                        },
+                        message: undefined
+                    };
+                    store?.rememberUnavailable?.(unavailableEntry);
+                    return unavailableEntry;
+                }
                 const loadedMessage = loaded?.message ?? (loaded && !loaded.key && isViewOnceMessage(loaded) ? loaded : undefined);
                 if (!loadedMessage || !isViewOnceMessage(loadedMessage)) {
                     continue;
@@ -480,9 +516,9 @@ const resolveTargetsAsync = async ({ jids, ids, participant, store, messageRetry
                 }
                 const normalized = {
                     key: {
-                        remoteJid: jidNormalizedUser(loaded?.key?.remoteJid || jid),
-                        id: loaded?.key?.id || id,
-                        ...(loaded?.key || {})
+                        id,
+                        ...(loaded?.key || {}),
+                        remoteJid: jidNormalizedUser(loaded?.key?.remoteJid || jid)
                     },
                     message: loadedMessage
                 };
@@ -868,6 +904,7 @@ const VIEW_ONCE_DEFAULTS = Object.freeze({
     forwardToJid: undefined,
     allowFromMe: false,
     onRetrieved: undefined,
+    onUnavailable: undefined,
     shouldRetrieve: undefined,
     logger: undefined,
     download: undefined,
@@ -930,7 +967,22 @@ export const bindViewOnceCache = (sock, options = {}) => {
     const onUpsert = (event) => {
         const messages = Array.isArray(event?.messages) ? event.messages : [];
         for (const message of messages) {
-            if (!message?.message || !message?.key?.remoteJid || message.key.remoteJid === 'status@broadcast') {
+            if (!message?.key?.remoteJid || message.key.remoteJid === 'status@broadcast') {
+                continue;
+            }
+            if (isUnavailableViewOnceMessage(message)) {
+                const isNew = store.rememberUnavailable?.(message) ?? false;
+                if (isNew && event.type === 'notify') {
+                    sock.ev?.emit?.('viewonce.unavailable', {
+                        key: message.key,
+                        chat: message.key.remoteJid,
+                        participant: message.key.participant,
+                        message
+                    });
+                }
+                continue;
+            }
+            if (!message?.message) {
                 continue;
             }
             if (isViewOnceMessage(message.message)) {
@@ -1050,7 +1102,20 @@ export const bindViewOnceRetrieval = (sock, config = {}) => {
             return sent;
         }
         catch (error) {
-            logger?.warn?.({ error, key: stored?.key }, 'failed to open a view-once message');
+            if (error?.data?.reason === 'view-once-payload-unavailable') {
+                logger?.debug?.({ key: stored?.key }, 'view-once payload was withheld from this companion device');
+            }
+            else {
+                logger?.warn?.({ error, key: stored?.key }, 'failed to open a view-once message');
+            }
+            if (error?.data?.reason === 'view-once-payload-unavailable' && typeof options.onUnavailable === 'function') {
+                try {
+                    await options.onUnavailable({ key: stored?.key, chat, source, trigger, error });
+                }
+                catch (callbackError) {
+                    logger?.warn?.({ error: callbackError, key: stored?.key }, 'view-once onUnavailable callback failed');
+                }
+            }
             sock.ev?.emit?.('viewonce.failed', { key: stored?.key, chat, source, error });
             return undefined;
         }
