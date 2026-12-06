@@ -11,6 +11,15 @@ export function buildMemberLabelMessage(jid: string, memberLabel?: string | null
         content: undefined;
     };
 };
+export function buildStickerReactionRelayHints(message: any): {
+    metaAttrs: {
+        message_association_type: 'sticker_annotation';
+        'decrypt-fail': 'hide';
+    };
+    encAttrs: {
+        'decrypt-fail': 'hide';
+    };
+} | null;
 export function makeMessagesSocket(config: any): {
     userDevicesCache: any;
     devicesMutex: {

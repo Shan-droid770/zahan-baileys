@@ -251,6 +251,46 @@ const audio = await sock.downloadSoundStickerAudio(receivedMessage)
 
 Video conversion requires FFmpeg on `PATH`. The WebP and audio outputs default to a 1 MiB limit each; the video is clipped to at most ten seconds. Prebuilt sticker/audio pairs can be sent with `sock.sendSoundSticker(jid, { sticker, audio, seconds: 4 })`.
 
+## Sticker reactions
+
+Send a static or animated WebP sticker as a reaction to any 1:1 or group message. The payload is a regular `stickerMessage` plus `messageContextInfo.messageAssociation = { associationType: 11 (STICKER_ANNOTATION), parentMessageKey }`, matching the `WAWebStickerAnnotationAssociationProcessor` / `WAWebStickersGenerateStickerMessageProto` modules in WA Web `2.3000.1057574009`.
+
+> **Verification: Offline.** WhatsApp Web receives sticker reactions but refuses to originate them; only mobile clients send them today. Proto round-trips and stanza hints are tested locally; live server delivery has not been verified. See [EXPERIMENTAL.md](../../EXPERIMENTAL.md).
+
+```js
+// Buffer, path, { url }, or stream
+const sent = await sock.sendStickerReaction(jid, targetMessage, { url: './reaction.webp' })
+
+// Equivalent sendMessage forms
+await sock.sendMessage(jid, {
+  stickerReact: { key: targetMessage.key, sticker: { url: './reaction.webp' }, emojis: ['😂'] }
+})
+await sock.sendMessage(jid, {
+  react: { key: targetMessage.key, sticker: { url: './reaction.webp' }, isAnimated: true }
+})
+
+// Reuse an existing IStickerMessage (or sticker WAMessage) without uploading again
+await sock.sendStickerReaction(jid, targetMessage, stickerMsg.message.stickerMessage)
+
+// Remove your own sticker reaction (revoke its own message key)
+await sock.sendMessage(jid, { delete: sent.key })
+```
+
+Incoming sticker reactions are hidden from chat previews (`isRealMessage` is `false`). `processMessage` normalizes the parent key and emits `messages.sticker-reaction`:
+
+```js
+sock.ev.on('messages.sticker-reaction', (updates) => {
+  for (const { key, stickerReaction } of updates) {
+    // key is the parent message; stickerReaction.key is this sticker reaction's own key
+    console.log(stickerReaction.revoked ? 'removed' : 'added', key.id, stickerReaction.key.id)
+  }
+})
+```
+
+Unlike emoji reactions, a single sender can add multiple stickers (including the same sticker twice) to one message. Each sticker tap has its own message ID, so `updateMessageWithStickerReaction` and the event buffer dedupe by `stickerReaction.key.id` rather than by sender. If you configure `getMessage` on the socket, revokes (`REVOKE`) look up the deleted sticker reaction and emit a `messages.sticker-reaction` update with `revoked: true`.
+
+Newsletter channels and `status@broadcast` are rejected. Supply valid WebP bytes; the library does not transcode images or videos into WebP for sticker reactions.
+
 ## HTML mini apps and audio player
 
 `MB.sendHtmlApp` renders a self-contained HTML app inside WhatsApp. The repository includes nine touch-friendly examples under `examples/html-games/` (Tic Tac Toe versus AI, Memory Match, Reflex Tap, Connect Four, Snake, Quick Math, Mini Racing, 2048, and Space Shooter). For an offline music-card player, `MB.audioPlayerHtml` embeds audio plus optional thumbnail artwork and provides play/pause, seeking, elapsed time, and volume controls:
@@ -275,14 +315,22 @@ A received view-once message can be opened when someone reacts to it with any em
 it, provided WhatsApp delivered the message payload and media key. The listener is on by default and
 answers in the same chat.
 
-**Protocol limitation:** Baileys is a Web-class companion. If WhatsApp sends an unavailable marker
-or empty envelope instead of the payload, Baileys cannot reconstruct the missing media key or decrypt
-the media. Media re-upload recovery only applies after the payload/key were received and the media
-URL later expires; it cannot bypass WhatsApp's companion-device policy. In that case
-`key.isViewOnce` is set, the ciphertext stub parameter is
-`View-once payload unavailable from WhatsApp companion device`, and `downloadViewOnce` rejects with
-status `422` (`view-once-payload-unavailable`). A generic `Message absent from node` does not
-identify the missing message as view-once.
+**WhatsApp companion restriction (current protocol):** WhatsApp now withholds new incoming view-once
+payloads from Web-class companions and sends `<unavailable type="view_once"/>` instead of an `<enc>`
+payload with a `mediaKey`. WhatsApp Web itself shows *"You received a view once photo/video/voice
+message. For added privacy, you can only open it on your phone."* (`WAWebViewOnceSunset.react`),
+never requests a placeholder resend for `view_once_unavailable_fanout`
+(`WAWebNonMessageDataRequestPlaceholderMessageResendUtils.js`), and exposes no pairing capability
+bit for it in `WACompanionReg.pb`. No client flag, version bump, or media retry can restore withheld
+view-once media; only payloads actually delivered with a `mediaKey` (such as cached messages) can be
+opened. Sending view-once messages still works.
+
+For withheld messages the library acks positively without Signal retries, placeholder resends, or
+NACKs, sets `key.isViewOnce = true` and `unavailableType = 'view_once'`, upserts the stub, and emits
+`viewonce.unavailable` once per live (`notify`) message. `isUnavailableViewOnceMessage(msg)` detects
+these stubs. `downloadViewOnce` rejects with status `422` (`view-once-payload-unavailable`), and a
+reaction/reply targeting a withheld stub emits `viewonce.failed` with that reason and calls
+`viewOnceRetrieval.onUnavailable` if configured.
 
 ```js
 makeWASocket({
@@ -303,6 +351,12 @@ const media = await sock.downloadViewOnce({ key, message: msg.message })
 const streamed = await sock.openViewOnce({ key, message: msg.message })
 
 sock.ev.on('viewonce.retrieved', ({ chat, key, type }) => console.log(chat, key.id, type))
+
+sock.ev.on('viewonce.unavailable', async ({ key, chat }) => {
+  if (key.fromMe) return
+  console.log('View-once withheld from companion:', chat, key.id)
+  // Optional: notify the bot owner or ask the sender to resend as normal media
+})
 ```
 
 Set `viewOnceRetrieval: false` to disable it. See

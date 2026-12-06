@@ -2,7 +2,7 @@
 import EventEmitter from 'events';
 import { WAMessageStatus } from '../Types/index.js';
 import { trimUndefined } from './generics.js';
-import { updateMessageWithReaction, updateMessageWithReceipt } from './messages.js';
+import { getStickerReaction, updateMessageWithReaction, updateMessageWithReceipt, updateMessageWithStickerReaction } from './messages.js';
 import { isRealMessage, shouldIncrementChatUnread } from './process-message.js';
 const BUFFERABLE_EVENT = [
     'messaging-history.set',
@@ -15,6 +15,7 @@ const BUFFERABLE_EVENT = [
     'messages.update',
     'messages.delete',
     'messages.reaction',
+    'messages.sticker-reaction',
     'message-receipt.update',
     'groups.update'
 ];
@@ -253,6 +254,7 @@ const makeBufferData = () => {
         messageUpserts: {},
         messageUpdates: {},
         messageReactions: {},
+        messageStickerReactions: {},
         messageDeletes: {},
         messageReceipts: {},
         groupUpdates: {}
@@ -453,6 +455,12 @@ eventData, logger) {
                     Object.assign(message, data.messageUpdates[key].update);
                     delete data.messageUpdates[key];
                 }
+                if (data.messageStickerReactions[key]) {
+                    for (const stickerReaction of data.messageStickerReactions[key].stickerReactions) {
+                        updateMessageWithStickerReaction(message, stickerReaction);
+                    }
+                    delete data.messageStickerReactions[key];
+                }
                 if (data.historySets.messages[key]) {
                     data.historySets.messages[key] = message;
                 }
@@ -470,6 +478,15 @@ eventData, logger) {
                 const keyStr = stringifyMessageKey(key);
                 const existing = data.historySets.messages[keyStr] || data.messageUpserts[keyStr]?.message;
                 if (existing) {
+                    if (update.message === null) {
+                        const revokedSticker = getStickerReaction(existing);
+                        if (revokedSticker) {
+                            bufferStickerReaction(revokedSticker.parentKey, {
+                                key: existing.key || key,
+                                revoked: true
+                            });
+                        }
+                    }
                     Object.assign(existing, update);
 
                     if (update.status === WAMessageStatus.READ && !key.fromMe) {
@@ -518,6 +535,11 @@ eventData, logger) {
                 }
             }
             break;
+        case 'messages.sticker-reaction':
+            for (const { key, stickerReaction } of eventData) {
+                bufferStickerReaction(key, stickerReaction);
+            }
+            break;
         case 'message-receipt.update':
             const receipts = eventData;
             for (const { key, receipt } of receipts) {
@@ -544,6 +566,22 @@ eventData, logger) {
             break;
         default:
             throw new Error(`"${event}" cannot be buffered`);
+    }
+    function bufferStickerReaction(key, stickerReaction) {
+        const keyStr = stringifyMessageKey(key);
+        const existing = data.historySets.messages[keyStr] || data.messageUpserts[keyStr]?.message;
+        if (existing) {
+            updateMessageWithStickerReaction(existing, stickerReaction);
+            return;
+        }
+        const bucket = data.messageStickerReactions[keyStr] ||
+            (data.messageStickerReactions[keyStr] = { key, stickerReactions: [] });
+        const reactionId = stickerReaction?.key?.id;
+        const hadPending = bucket.stickerReactions.some(entry => entry?.key?.id === reactionId);
+        updateMessageWithStickerReaction(bucket, stickerReaction);
+        if (stickerReaction.revoked && !hadPending) {
+            bucket.stickerReactions.push(stickerReaction);
+        }
     }
     function absorbingChatUpdate(existing) {
         const chatId = existing.id || '';
@@ -624,6 +662,11 @@ function consolidateEvents(data) {
     const messageReactionList = Object.values(data.messageReactions).flatMap(({ key, reactions }) => reactions.flatMap(reaction => ({ key, reaction })));
     if (messageReactionList.length) {
         map['messages.reaction'] = messageReactionList;
+    }
+    const messageStickerReactionList = Object.values(data.messageStickerReactions)
+        .flatMap(({ key, stickerReactions }) => stickerReactions.map(stickerReaction => ({ key, stickerReaction })));
+    if (messageStickerReactionList.length) {
+        map['messages.sticker-reaction'] = messageStickerReactionList;
     }
     const messageReceiptList = Object.values(data.messageReceipts).flatMap(({ key, userReceipt }) => userReceipt.flatMap(receipt => ({ key, receipt })));
     if (messageReceiptList.length) {

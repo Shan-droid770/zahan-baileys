@@ -306,6 +306,56 @@ router; the payloads have not been observed on the wire.
 
 ---
 
+## Sticker reactions
+
+`sock.sendStickerReaction` / `sock.reactWithSticker`, `sendMessage(jid, { stickerReact })`,
+`sendMessage(jid, { react: { key, sticker } })`, `getStickerReaction`,
+`isStickerReactionMessage`, `updateMessageWithStickerReaction`, and the
+`messages.sticker-reaction` event.
+
+Source: WA Web `2.3000.1057574009` (`vinikjkkj/wa-diff` commit `64ce895c6af7`,
+2026-12-05 — `web.whatsapp.com` was not reachable from the build sandbox).
+
+- `WAE2E_pb.js` (`WAWebAssociationProtoUtils.js`): `MessageContextInfo.messageAssociation` (field 10)
+  is `{ associationType, parentMessageKey, messageIndex }` with `STICKER_ANNOTATION = 11`.
+  `ReactionMessage` still has only fields 1–4; sticker reactions are not a `ReactionMessage`
+  extension.
+- `WAWebStickersGenerateStickerMessageProto.js`: a sticker reaction is a regular
+  `Message.stickerMessage` (or `lottieStickerMessage.message.stickerMessage` for Lottie) carrying
+  `stickerSentTs`, `emojis` joined with a single space, `isAnimated`, `isLottie`, and media
+  hashes/keys, alongside top-level `messageContextInfo.messageAssociation`.
+- `WAWebSendMsgMetaNode.js`: parses `<meta message_association_type="sticker_annotation">` on
+  receive, but throws `Invalid outgoing association type` when asked to send it — WA Web cannot
+  originate sticker reactions (mobile clients send them).
+- `WAWebStickerAnnotationAssociationProcessor.js`: exempt from parent/child sender equality;
+  produces `kind: "associatedSticker"` with `viewMode: HIDDEN` (not a chat message). Multiple and
+  duplicate stickers per sender are permitted (the 20-per-message cap reported in mobile betas is
+  client UX, not enforced on receive here).
+- `WAWebRevoke.js`: `canRevokeOutsideWindow` allows `fromMe && subtype === "sender_revoke"` for
+  `STICKER_ANNOTATION`, so removing your own sticker reaction revokes the sticker reaction's own
+  message key (`{ delete: stickerReactionMsg.key }`).
+
+On outgoing stanzas this implementation adds `<meta message_association_type="sticker_annotation"
+decrypt-fail="hide">` and `decrypt-fail="hide"` on the `<enc>` node (merged into any caller-supplied
+`<meta>`). The `decrypt-fail="hide"` attribute is **assumed**, not proven: WA Web's outgoing
+`WASmaxOutMessagePublishMetaHideDecryptionPlaceholderMixin` and legacy `WASendMsgRPC.js` set it for
+emoji reactions/edits/invisible messages, while incoming `decryptFailAttributeFromProtobuf` does not
+list `STICKER_ANNOTATION`. `generateWAMessageContent` attaches `messageContextInfo.messageSecret`, matching
+`WAWebE2EProtoGenerator.js` (attaches `messageSecret` whenever `isMsgTypeReportingTokenCompatible`
+holds; `WAWebMessagePluginGenerateReportingTokenContent.js` excludes reaction/reaction_enc/
+event_response/poll_update/revoked/pin/keep-in-chat, not `associatedSticker`). The `<reporting>` node
+is only emitted when `calculateReportingTokenContent` yields non-empty bytes, as in
+`WAWebReportingTokenUtils.js`; whether servers require a reporting token on sticker reactions has not
+been confirmed against live acks. Forwarding a sticker reaction via `{ forward }` strips
+`messageContextInfo` so it forwards as an ordinary sticker.
+
+**Verification: Offline.** Protobuf round-trip, future-proof/Lottie unwrapping, LID/PN parent-key
+normalization, relay hints, multi-sticker accumulation, revoke lookup, event-buffer folding, and
+store updates are covered in `test/sticker-reaction.test.js`. No live server send/receive has been
+performed.
+
+---
+
 ## Keeping up with WhatsApp Web
 
 ```bash

@@ -12,6 +12,7 @@ export const DEFAULT_VIEW_ONCE_TRIGGER_EMOJIS: readonly string[];
 export const DEFAULT_VIEW_ONCE_CACHE_SIZE: number;
 export const DEFAULT_VIEW_ONCE_TTL_MS: number;
 export function isViewOnceMessage(message: any): boolean;
+export function isUnavailableViewOnceMessage(message: any): boolean;
 export function hasDownloadableViewOnceMedia(message: any): boolean;
 export function unwrapViewOnce(message: any): any;
 export function getViewOnceMediaType(message: any): 'image' | 'video' | 'audio' | undefined;
@@ -28,6 +29,7 @@ export function describeViewOnce(message: any): {
 } | undefined;
 export type ViewOnceStore = {
     remember(message: any): boolean;
+    rememberUnavailable?(message: any): boolean;
     get(jid: string, id: string): any;
     getById?(id: string, preferredJid?: string): any;
     delete(jid: string, id: string): number;
@@ -78,6 +80,7 @@ export type ViewOnceRetrievalOptions = {
     forwardToJid?: string;
     allowFromMe?: boolean;
     onRetrieved?: (info: any) => void | Promise<void>;
+    onUnavailable?: (info: any) => void | Promise<void>;
     shouldRetrieve?: (info: any) => boolean | Promise<boolean>;
     download?: (message: any, type: string, options: any, ctx: any) => Promise<any>;
     downloadOptions?: Record<string, any>;

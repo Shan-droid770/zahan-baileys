@@ -17,6 +17,23 @@ const ENFORCEMENT_TYPE_VALUES = new Set(Object.values(ReachoutTimelockEnforcemen
 function isValidEnforcementType(value) {
     return typeof value === 'string' && ENFORCEMENT_TYPE_VALUES.has(value);
 }
+export const getUnavailableMessageDisposition = (node, msg) => {
+    const unavailableNode = getBinaryNodeChild(node, 'unavailable');
+    if (!unavailableNode || msg?.message) {
+        return null;
+    }
+    const type = unavailableNode.attrs?.type;
+    if (type === 'view_once' || msg?.key?.isViewOnce === true) {
+        return { action: 'ack', reason: 'view_once', emitUpsert: true };
+    }
+    if (type === 'hosted' || type === 'sender_drop' || unavailableNode.attrs?.hosted === 'true') {
+        return { action: 'ack', reason: type || 'hosted', emitUpsert: false };
+    }
+    if (!getBinaryNodeChild(node, 'enc')) {
+        return { action: 'placeholder-resend', reason: type || 'fanout', emitUpsert: false };
+    }
+    return null;
+};
 export const makeMessagesRecvSocket = (config) => {
     const { logger, retryRequestDelayMs, maxMsgRetryCount, ackRetryDelayMs, maxAckRetryCount, getMessage, shouldIgnoreJid, enableAutoSessionRecreation } = config;
     const sock = makeMessagesSocket(config);
@@ -1340,7 +1357,6 @@ export const makeMessagesRecvSocket = (config) => {
     };
     const handleMessage = async (node) => {
         const encNode = getBinaryNodeChild(node, 'enc');
-
         if (encNode?.attrs.type === 'msmsg') {
             logger.debug({ key: node.attrs.key }, 'ignored msmsg');
             await sendMessageAck(node, NACK_REASONS.MissingMessageSecret);
@@ -1376,17 +1392,16 @@ export const makeMessagesRecvSocket = (config) => {
                         acked = true;
                         return sendMessageAck(node, NACK_REASONS.ParsingError);
                     }
-                    if (msg.messageStubParameters?.[0] === NO_MESSAGE_FOUND_ERROR_TEXT) {
-
-                        const unavailableNode = getBinaryNodeChild(node, 'unavailable');
-                        const unavailableType = unavailableNode?.attrs?.type;
-                        if (unavailableType === 'bot_unavailable_fanout' ||
-                            unavailableType === 'hosted_unavailable_fanout' ||
-                            unavailableType === 'view_once_unavailable_fanout') {
-                            logger.debug({ msgId: msg.key.id, unavailableType }, 'skipping placeholder resend for excluded unavailable type');
-                            acked = true;
-                            return sendMessageAck(node);
+                    const unavailableDisposition = getUnavailableMessageDisposition(node, msg);
+                    if (unavailableDisposition?.action === 'ack') {
+                        logger.debug({ msgId: msg.key.id, reason: unavailableDisposition.reason }, 'acking unavailable message without retry');
+                        acked = true;
+                        await sendMessageAck(node);
+                        if (!unavailableDisposition.emitUpsert) {
+                            return;
                         }
+                    }
+                    else if (unavailableDisposition?.action === 'placeholder-resend' || msg.messageStubParameters?.[0] === NO_MESSAGE_FOUND_ERROR_TEXT) {
                         const messageAge = unixTimestampSeconds() - toNumber(msg.messageTimestamp);
                         if (messageAge > PLACEHOLDER_MAX_AGE_SECONDS) {
                             logger.debug({ msgId: msg.key.id, messageAge }, 'skipping placeholder resend for old message');

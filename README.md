@@ -89,6 +89,7 @@ For questions, collaboration, bug reports, or anything else, reach out through t
 | 🖱️ Interactive buttons | Quick reply, URL, copy, call, list/select, location, and other native-flow buttons. |
 | 🧱 Integrated MessageBuilder | `Button`, `ButtonV2`, `Carousel`, `AIRich`, and `Toolkit` all ship in the same package. |
 | 🖼️ Albums | Send several images or videos as a single album message. |
+| 🎭 Sticker reactions | React to chats and groups with static or animated WebP stickers, reuse stickers you already have, and receive additions/removals. |
 | 📢 Channels | Create, follow, edit, react to, and read WhatsApp Channels. |
 | 👥 Groups | Group creation, member management, metadata, descriptions, and more. |
 | 🪪 LID / PN addressing | Supports the newer LID addressing while also exposing the PN/JID alternative WhatsApp provides. |
@@ -114,6 +115,7 @@ New here? This is the whole library in one view. Each row links to the section t
 | Send AI-style cards | `AIRich`, A2UI | [AIRich](#-airich), [A2UI Cards](#-a2ui-cards) |
 | Read rich messages sent by other bots | `readRichMessage` | [Reading Rich Messages Back](#reading-rich-messages-back) |
 | Post several photos as one message | album message | [Album Messages](#-album-messages) |
+| React with a sticker | `sock.sendStickerReaction`, `stickerReact` | [Sticker Reactions](#sticker-reactions) |
 | Manage channels | channel helpers | [Newsletter / Channels](#-newsletter--channels) |
 | Manage groups | `groupCreate`, `groupParticipantsUpdate`, … | [Group Management](#-group-management) |
 | Manage communities | community helpers | [Communities](#-communities) |
@@ -162,6 +164,7 @@ New here? This is the whole library in one view. Each row links to the section t
 - [LID / PN / JID Addressing](#-lid--pn--jid-addressing)
 - [Sending Messages](#-sending-messages)
   - [Sending rate limit](#sending-rate-limit)
+  - [Sticker Reactions](#sticker-reactions)
 - [External Ad Reply](#-external-ad-reply)
 - [Rich Link Cards](#-rich-link-cards)
 - [Integrated MessageBuilder](#-integrated-messagebuilder)
@@ -859,8 +862,8 @@ sock.ev.process(async (events) => {
 Important event groups:
 
 - **Connection and credentials:** `connection.update`, `creds.update`, `messaging-history.set`, `connection.newMessageCount`.
-- **Messages:** `messages.upsert`, `messages.update`, `messages.delete`, `messages.reaction`, `messages.media-update`, `message-receipt.update`.
-- **View once:** `viewonce.retrieved`, `viewonce.failed` when the built-in retrieval listener opens or cannot open a view-once message.
+- **Messages:** `messages.upsert`, `messages.update`, `messages.delete`, `messages.reaction`, `messages.sticker-reaction`, `messages.media-update`, `message-receipt.update`.
+- **View once:** `viewonce.unavailable` when WhatsApp withholds a live view-once payload from this companion; `viewonce.retrieved` and `viewonce.failed` when the retrieval listener opens or cannot open a view-once message.
 - **Chats and contacts:** `chats.upsert`, `chats.update`, `chats.delete`, `contacts.upsert`, `contacts.update`, `presence.update`.
 - **Groups and communities:** `groups.upsert`, `groups.update`, `group-participants.update`, `group.join-request`, `communities.update`.
 - **Channels:** `newsletter.reaction`, `newsletter.view`, `newsletter-participants.update`, `newsletter-settings.update`.
@@ -1083,6 +1086,59 @@ const stream = await sock.downloadSoundStickerAudio(msg, 'stream')
 ```
 
 The native audio field is preserved when the message is normalized. For caller-supplied Ogg/Opus, pass `seconds` if you already know its duration; otherwise the library attempts metadata detection. `sendMessage(jid, { soundSticker: { video, ... } })` is also supported.
+
+### Sticker Reactions
+
+React to any message in a 1:1 chat or group with a static or animated WebP sticker. Wire format follows WA Web `2.3000.1057574009`: a normal `stickerMessage` carrying `messageContextInfo.messageAssociation` with `associationType: 11` (`STICKER_ANNOTATION`) and `parentMessageKey`. WhatsApp Web parses sticker reactions itself but does not originate them (mobile clients do), so live server delivery has **not** been verified — see [EXPERIMENTAL.md](EXPERIMENTAL.md).
+
+```js
+// Helper: Buffer, file path, { url }, or stream
+const reaction = await sock.sendStickerReaction(jid, msg, { url: './laugh.webp' })
+
+// Same via sendMessage — `remoteJid` on `key` defaults to `jid`
+await sock.sendMessage(jid, {
+  stickerReact: {
+    key: msg.key,
+    sticker: { url: './fire.webp' },
+    isAnimated: false,
+    emojis: ['🔥'],
+    accessibilityLabel: 'Fire sticker'
+  }
+})
+
+// `react` with sticker media also works; `react: { key, text: '🔥' }` still sends an emoji reaction
+await sock.sendMessage(jid, {
+  react: { key: msg.key, sticker: { url: './party.webp' } }
+})
+
+// Reuse an already-received or uploaded sticker without re-uploading
+const existingSticker = msg.message?.stickerMessage // or an IStickerMessage with directPath + mediaKey + hashes
+if (existingSticker) {
+  await sock.sendStickerReaction(jid, targetMsg, existingSticker)
+}
+```
+
+- **Receiving:** `isRealMessage()` returns `false` for sticker reactions, so they don't become chat previews or unread counts. `processMessage` normalizes `parentMessageKey` (LID/PN and 1:1 `fromMe`) and emits `messages.sticker-reaction`:
+
+  ```js
+  sock.ev.on('messages.sticker-reaction', (updates) => {
+    for (const { key, stickerReaction } of updates) {
+      // key = parent message key; stickerReaction.key = this tap's own message key
+      if (stickerReaction.revoked) console.log('Removed sticker from', key.id)
+      else console.log('Sticker added:', stickerReaction.stickerMessage?.directPath)
+    }
+  })
+  ```
+
+- **Multiple per sender:** unlike emoji reactions, one user can attach several stickers (including duplicates) to the same message. Bookkeeping is keyed by each sticker reaction's own `key.id`, not by sender.
+- **Helpers & bookkeeping:** `getStickerReaction(msgOrContent)` and `isStickerReactionMessage(msgOrContent)` unwrap future-proof and `lottieStickerMessage` wrappers. `updateMessageWithStickerReaction(parentMsg, stickerReaction)` maintains `parentMsg.stickerReactions` (plain JS array on the in-memory message, folded automatically by the event buffer and `makeInMemoryStore`).
+- **Removing your sticker reaction:** revoke the sticker reaction message's **own** key via `{ delete: reaction.key }`, matching `WAWebRevoke.js` (`fromMe` + `sender_revoke` allowed outside the revoke window for `STICKER_ANNOTATION`):
+
+  ```js
+  await sock.sendMessage(jid, { delete: reaction.key })
+  ```
+
+- **Limitations:** not supported in newsletters or `status@broadcast`. Sticker media is not re-encoded — supply a valid `.webp` (animated WebP supported).
 
 ### Location
 
@@ -2799,14 +2855,24 @@ feature stores that payload when someone reacts with **any emoji** or replies to
 default (`viewOnceRetrieval: true`) and uses a bounded, 24-hour cache, so it does not grow with
 traffic.
 
-**Protocol limitation:** Baileys is a Web-class companion. If WhatsApp sends an unavailable marker
-or an empty envelope instead of the view-once payload, the library cannot reconstruct the missing
-media key or decrypt the media. Media re-upload recovery only helps when the payload/key were
-received and the media URL later expires; it does not bypass WhatsApp's companion-device policy. In
-that case Baileys marks `key.isViewOnce` and emits a ciphertext stub with
-`View-once payload unavailable from WhatsApp companion device`; `downloadViewOnce` rejects with
-HTTP-style status `422` and reason `view-once-payload-unavailable`. A bare `Message absent from node`
-remains a generic missing-node stub because the protocol has not identified it as view-once.
+**WhatsApp companion restriction (current protocol):** WhatsApp now withholds new incoming view-once
+payloads from Web-class companions. Instead of `<enc>` with the media and `mediaKey`, the stanza
+carries `<unavailable type="view_once"/>`. WhatsApp Web itself renders *"You received a view once
+photo/video/voice message. For added privacy, you can only open it on your phone."*
+(`WAWebViewOnceSunset.react`), skips placeholder-resend for `view_once_unavailable_fanout`
+(`WAWebNonMessageDataRequestPlaceholderMessageResendUtils.js`), and `WACompanionReg.pb` has no
+pairing capability flag for it. **No version bump, browser spoof, media retry, or re-upload request
+can recover a withheld view-once payload.** Retrieval still works whenever the payload and `mediaKey`
+were actually delivered (for example, already-cached messages or own-device payloads), and sending
+`viewOnce: true` is unaffected.
+
+When `<unavailable type="view_once"/>` arrives, zahan-baileys acks it positively without sending
+Signal retry receipts, placeholder resends, or NACKs (matching `WAWebHandleMsgV2`), marks
+`key.isViewOnce = true` and `unavailableType = 'view_once'`, delivers the stub through
+`messages.upsert`, and emits `viewonce.unavailable` once for live (`notify`) messages.
+`downloadViewOnce` rejects with status `422` and `error.data.reason === 'view-once-payload-unavailable'`,
+and reacting/replying to a remembered withheld stub emits `viewonce.failed` with that same error
+instead of failing silently. Use `isUnavailableViewOnceMessage(msg)` to detect these stubs directly.
 
 ```js
 const socket = makeWASocket({
@@ -2823,21 +2889,30 @@ const socket = makeWASocket({
     singleUse: false,
     recover: true,         // re-request media WhatsApp has already expired
     downloadOptions: {},   // passed to the downloader untouched
-    onRetrieved: ({ key, type, mimetype }) => console.log('opened', key.id, type)
+    onRetrieved: ({ key, type, mimetype }) => console.log('opened', key.id, type),
+    onUnavailable: ({ key, chat }) => console.log('withheld by WhatsApp companion policy', chat, key.id)
   }
 })
 ```
 
 ```js
-// disable it entirely
+// disable the react/reply auto-resend listener entirely (viewonce.unavailable still fires)
 makeWASocket({ auth: state, viewOnceRetrieval: false })
 ```
 
-Listen for the event instead of using the callback:
+Listen for events instead of using callbacks:
 
 ```js
 socket.ev.on('viewonce.retrieved', ({ key, chat, type }) => console.log(chat, key.id, type))
 socket.ev.on('viewonce.failed', ({ key, error }) => console.log('could not open', key.id, error.message))
+
+// Typical bot response under the current companion policy: ask for a normal resend or alert the owner
+socket.ev.on('viewonce.unavailable', async ({ key, chat }) => {
+  if (key.fromMe) return
+  await socket.sendMessage(chat, {
+    text: 'WhatsApp only delivers view-once media to phones now. Please resend it as a normal photo/video.'
+  })
+})
 ```
 
 Open media yourself:

@@ -79,6 +79,7 @@ const storeMappingFromEnvelope = async (stanza, sender, repository, decryptionJi
     }
 };
 export const NO_MESSAGE_FOUND_ERROR_TEXT = 'Message absent from node';
+export const VIEW_ONCE_UNAVAILABLE_TEXT = 'View-once payload unavailable from WhatsApp companion device';
 export const MISSING_KEYS_ERROR_TEXT = 'Key used already or never filled';
 export const ACCOUNT_RESTRICTED_TEXT = 'Your account has been restricted';
 
@@ -280,8 +281,11 @@ export const decryptMessageNode = (stanza, meId, meLid, repository, logger) => {
                             logger?.warn?.({ err, key: fullMessage.key }, 'could not read the verified business name, leaving it unset');
                         }
                     }
-                    if (tag === 'unavailable' && attrs.type === 'view_once') {
-                        fullMessage.key.isViewOnce = true;
+                    if (tag === 'unavailable') {
+                        fullMessage.unavailableType = attrs.type || (attrs.hosted === 'true' ? 'hosted' : 'fanout');
+                        if (attrs.type === 'view_once') {
+                            fullMessage.key.isViewOnce = true;
+                        }
                     }
                     if (attrs.count && tag === 'enc') {
                         fullMessage.retryCount = Number(attrs.count);
@@ -363,7 +367,7 @@ export const decryptMessageNode = (stanza, meId, meLid, repository, logger) => {
             if (!decryptables) {
                 fullMessage.messageStubType = proto.WebMessageInfo.StubType.CIPHERTEXT;
                 fullMessage.messageStubParameters = [fullMessage.key?.isViewOnce
-                    ? 'View-once payload unavailable from WhatsApp companion device'
+                    ? VIEW_ONCE_UNAVAILABLE_TEXT
                     : NO_MESSAGE_FOUND_ERROR_TEXT];
             }
         }
