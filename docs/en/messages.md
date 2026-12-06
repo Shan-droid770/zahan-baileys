@@ -251,6 +251,46 @@ const audio = await sock.downloadSoundStickerAudio(receivedMessage)
 
 Video conversion requires FFmpeg on `PATH`. The WebP and audio outputs default to a 1 MiB limit each; the video is clipped to at most ten seconds. Prebuilt sticker/audio pairs can be sent with `sock.sendSoundSticker(jid, { sticker, audio, seconds: 4 })`.
 
+## Sticker reactions
+
+Send a static or animated WebP sticker as a reaction to any 1:1 or group message. The payload is a regular `stickerMessage` plus `messageContextInfo.messageAssociation = { associationType: 11 (STICKER_ANNOTATION), parentMessageKey }`, matching the `WAWebStickerAnnotationAssociationProcessor` / `WAWebStickersGenerateStickerMessageProto` modules in WA Web `2.3000.1057574009`.
+
+> **Verification: Offline.** WhatsApp Web receives sticker reactions but refuses to originate them; only mobile clients send them today. Proto round-trips and stanza hints are tested locally; live server delivery has not been verified. See [EXPERIMENTAL.md](../../EXPERIMENTAL.md).
+
+```js
+// Buffer, path, { url }, or stream
+const sent = await sock.sendStickerReaction(jid, targetMessage, { url: './reaction.webp' })
+
+// Equivalent sendMessage forms
+await sock.sendMessage(jid, {
+  stickerReact: { key: targetMessage.key, sticker: { url: './reaction.webp' }, emojis: ['😂'] }
+})
+await sock.sendMessage(jid, {
+  react: { key: targetMessage.key, sticker: { url: './reaction.webp' }, isAnimated: true }
+})
+
+// Reuse an existing IStickerMessage (or sticker WAMessage) without uploading again
+await sock.sendStickerReaction(jid, targetMessage, stickerMsg.message.stickerMessage)
+
+// Remove your own sticker reaction (revoke its own message key)
+await sock.sendMessage(jid, { delete: sent.key })
+```
+
+Incoming sticker reactions are hidden from chat previews (`isRealMessage` is `false`). `processMessage` normalizes the parent key and emits `messages.sticker-reaction`:
+
+```js
+sock.ev.on('messages.sticker-reaction', (updates) => {
+  for (const { key, stickerReaction } of updates) {
+    // key is the parent message; stickerReaction.key is this sticker reaction's own key
+    console.log(stickerReaction.revoked ? 'removed' : 'added', key.id, stickerReaction.key.id)
+  }
+})
+```
+
+Unlike emoji reactions, a single sender can add multiple stickers (including the same sticker twice) to one message. Each sticker tap has its own message ID, so `updateMessageWithStickerReaction` and the event buffer dedupe by `stickerReaction.key.id` rather than by sender. If you configure `getMessage` on the socket, revokes (`REVOKE`) look up the deleted sticker reaction and emit a `messages.sticker-reaction` update with `revoked: true`.
+
+Newsletter channels and `status@broadcast` are rejected. Supply valid WebP bytes; the library does not transcode images or videos into WebP for sticker reactions.
+
 ## HTML mini apps and audio player
 
 `MB.sendHtmlApp` renders a self-contained HTML app inside WhatsApp. The repository includes nine touch-friendly examples under `examples/html-games/` (Tic Tac Toe versus AI, Memory Match, Reflex Tap, Connect Four, Snake, Quick Math, Mini Racing, 2048, and Space Shooter). For an offline music-card player, `MB.audioPlayerHtml` embeds audio plus optional thumbnail artwork and provides play/pause, seeking, elapsed time, and volume controls:

@@ -161,6 +161,20 @@ const makeWASocket = (config) => {
     sock.sendVideoSoundSticker = (jid, video, soundStickerOptions = {}, sendOptions = {}) => sock.sendMessage(jid, {
         soundSticker: { ...soundStickerOptions, video }
     }, sendOptions);
+    sock.sendStickerReaction = (jid, target, sticker, sendOptions = {}) => {
+        let stickerReact;
+        if (sticker && typeof sticker === 'object' && ('sticker' in sticker || 'stickerMessage' in sticker) && !('directPath' in sticker && 'mediaKey' in sticker)) {
+            stickerReact = { ...sticker, key: target };
+        }
+        else if (sticker && typeof sticker === 'object' && ((sticker.directPath && sticker.mediaKey) || (sticker.key && sticker.message))) {
+            stickerReact = { stickerMessage: sticker, key: target };
+        }
+        else {
+            stickerReact = { sticker, key: target };
+        }
+        return sock.sendMessage(jid, { stickerReact }, sendOptions);
+    };
+    sock.reactWithSticker = sock.sendStickerReaction;
     sock.downloadSoundStickerAudio = (message, type = 'buffer', options = {}, helperOptions = {}) => {
         const audioMessage = getSoundStickerAudioMessage(message?.message ?? message);
         if (!audioMessage) {

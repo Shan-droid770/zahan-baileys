@@ -15,13 +15,14 @@ export * from "./Voip/index.js";
 import baseMakeWASocket from './Socket/index.js';
 import type { NewsletterStatusFetchOptions, NewsletterStatusList, NewsletterStatusSendOptions, NewsletterStatusSendResult, NewsletterStatusStanzaResult, NewsletterStatusUpdatesFetchOptions } from './Utils/newsletter-status.js';
 import type { StatusSendOptions } from './Utils/status-send.js';
-import type { AnyMessageContent, CheckNumbersOptions, ContactCheckResult, DownloadMediaHelperOptions, DownloadMediaOptions, MediaDownloadType, SendMessageOptions, SendQueueStats, SoundStickerContent } from './Types/Content.js';
+import type { AnyMessageContent, CheckNumbersOptions, ContactCheckResult, DownloadMediaHelperOptions, DownloadMediaOptions, MediaDownloadType, SendMessageOptions, SendQueueStats, SoundStickerContent, StickerReactionContent } from './Types/Content.js';
 import type { ViewOnceRetrievalOptions, ViewOnceStore } from './Utils/view-once.js';
 import type { getResourceUsage, trimMemory } from './Utils/resource-guard.js';
 import type { PerformanceManager, PerformanceStats } from './Utils/performance.js';
 import type { MultiSessionManager, MultiSessionManagerOptions } from './Utils/multi-session-manager.js';
 import type { SessionRecoveryRequest, SessionRecoveryResult, SessionRecoveryStats } from './Utils/session-recovery.js';
 type BaseWASocket = ReturnType<typeof baseMakeWASocket>;
+export type SendStickerReaction = (jid: string, target: any, sticker: any | Omit<StickerReactionContent, 'key'>, options?: SendMessageOptions) => Promise<import('../WAProto/index.js').proto.WebMessageInfo | undefined>;
 export type WASocket = BaseWASocket & {
     sendMessage: (jid: string | string[], content: AnyMessageContent | string, options?: SendMessageOptions) => Promise<import('../WAProto/index.js').proto.WebMessageInfo | undefined>;
     sendAiMessage: (jid: string, content: AnyMessageContent | string, options?: SendMessageOptions) => Promise<import('../WAProto/index.js').proto.WebMessageInfo | undefined>;
@@ -34,6 +35,8 @@ export type WASocket = BaseWASocket & {
     sendSoundSticker: (jid: string, soundSticker: SoundStickerContent, options?: SendMessageOptions) => Promise<any>;
     sendVideoSoundSticker: (jid: string, video: any, stickerOptions?: Omit<SoundStickerContent, 'video' | 'sticker' | 'audio'>, sendOptions?: SendMessageOptions) => Promise<any>;
     downloadSoundStickerAudio: (message: any, type?: MediaDownloadType, options?: DownloadMediaOptions, helperOptions?: DownloadMediaHelperOptions) => Promise<any>;
+    sendStickerReaction: SendStickerReaction;
+    reactWithSticker: SendStickerReaction;
     clearMediaCache: () => void;
     mediaCacheStats: () => {
         entries: number;

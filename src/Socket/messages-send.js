@@ -4,7 +4,7 @@ import { Boom } from '@hapi/boom';
 import { randomBytes } from 'crypto';
 import { proto } from '../../WAProto/index.js';
 import { DEFAULT_CACHE_LIMITS, DEFAULT_CACHE_TTLS, MAX_OUTBOUND_RESEND_ENTRIES, MEMBER_LABEL_MAX_LENGTH, WA_DEFAULT_EPHEMERAL } from '../Defaults/index.js';
-import { aggregateMessageKeysNotFromMe, assertMediaContent, assertMeId, bindWaitForEvent, decryptMediaRetryData, DEF_MEDIA_HOST, delay, encodeNewsletterMessage, encodeSignedDeviceIdentity, encodeWAMessage, encryptMediaRetryRequest, extractDeviceJids, generateMessageIDV2, generateParticipantHashV2, generateWAMessage, generateWAMessageFromContent, getPollOptionHash, getStatusCodeForMediaRetry, getUrlFromDirectPath, getWAUploadToServer, hasValidAlbumMedia, aiLabelDecision, makeSessionRecovery, MessageRetryManager, shouldApplyAiLabel, normalizeMessageContent, parseAndInjectE2ESessions, prepareWAMessageMedia, shouldIncludeBizBinaryNode, unixTimestampSeconds, withAiLabel } from '../Utils/index.js';
+import { aggregateMessageKeysNotFromMe, assertMediaContent, assertMeId, bindWaitForEvent, decryptMediaRetryData, DEF_MEDIA_HOST, delay, encodeNewsletterMessage, encodeSignedDeviceIdentity, encodeWAMessage, encryptMediaRetryRequest, extractDeviceJids, generateMessageIDV2, generateParticipantHashV2, generateWAMessage, generateWAMessageFromContent, getPollOptionHash, getStatusCodeForMediaRetry, getUrlFromDirectPath, getWAUploadToServer, hasValidAlbumMedia, aiLabelDecision, isStickerReactionMessage, makeSessionRecovery, MessageRetryManager, shouldApplyAiLabel, normalizeMessageContent, parseAndInjectE2ESessions, prepareWAMessageMedia, shouldIncludeBizBinaryNode, unixTimestampSeconds, withAiLabel } from '../Utils/index.js';
 import { AssociationType } from '../Types/index.js';
 import { makeStatusMentionMessage } from '../Utils/modern-messages.js';
 import { commitSenderKeyDelivery, pickSenderKeyRecipients, senderKeyResetSummary } from '../Utils/sender-key-memory.js';
@@ -39,6 +39,20 @@ export const buildMemberLabelMessage = (jid, memberLabel) => {
                 appdata: 'member_tag'
             },
             content: undefined
+        }
+    };
+};
+export const buildStickerReactionRelayHints = (message) => {
+    if (!isStickerReactionMessage(message)) {
+        return null;
+    }
+    return {
+        metaAttrs: {
+            message_association_type: 'sticker_annotation',
+            'decrypt-fail': 'hide'
+        },
+        encAttrs: {
+            'decrypt-fail': 'hide'
         }
     };
 };
@@ -506,11 +520,15 @@ export const makeMessagesSocket = (config) => {
         await authState.keys.transaction(async () => {
 
             const innerMessage = normalizeMessageContent(message);
+            const stickerReactionHints = buildStickerReactionRelayHints(innerMessage);
             const mediaType = getMediaType(innerMessage);
             if (mediaType) {
                 extraAttrs['mediatype'] = mediaType;
             }
             if (isNewsletter) {
+                if (stickerReactionHints) {
+                    throw new Boom('sticker reactions are not supported in newsletters', { statusCode: 400 });
+                }
                 const patched = patchMessageBeforeSending ? await patchMessageBeforeSending(message, []) : message;
                 const bytes = encodeNewsletterMessage(patched);
 
@@ -563,7 +581,11 @@ export const makeMessagesSocket = (config) => {
 
             const isGroupStatus = message?.groupStatusMessage || message?.groupStatusMessageV2;
             const isPollUpdate = innerMessage?.pollUpdateMessage;
-            if (isNeedMetaAttrs || isGroupStatus || isPollUpdate) {
+            const callerMetaNode = stickerReactionHints && additionalNodes?.find?.(node => node?.tag === 'meta');
+            if (callerMetaNode) {
+                callerMetaNode.attrs = { ...(callerMetaNode.attrs || {}), ...stickerReactionHints.metaAttrs };
+            }
+            if (isNeedMetaAttrs || isGroupStatus || isPollUpdate || (stickerReactionHints && !callerMetaNode)) {
                 const metaAttrs = {};
                 if (isNeedMetaAttrs) {
                     metaAttrs.content_type = 'add_on';
@@ -574,11 +596,17 @@ export const makeMessagesSocket = (config) => {
                 if (isGroupStatus) {
                     metaAttrs.is_group_status = 'true';
                 }
+                if (stickerReactionHints) {
+                    Object.assign(metaAttrs, stickerReactionHints.metaAttrs);
+                }
                 binaryNodeContent.push({
                     tag: 'meta',
                     attrs: metaAttrs,
                     content: undefined
                 });
+            }
+            if (stickerReactionHints) {
+                Object.assign(extraAttrs, stickerReactionHints.encAttrs);
             }
             if (isNeedMetaAttrs || innerMessage?.protocolMessage?.memberLabel || innerMessage?.protocolMessage?.editedMessage || innerMessage?.protocolMessage?.mediaNotifyMessage) {
                 extraAttrs['decrypt-fail'] = 'hide';

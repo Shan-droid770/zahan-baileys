@@ -6,6 +6,9 @@ import makeWASocket, {
     type DownloadMediaOptions,
     type SendMessageOptions,
     type SendQueueStats,
+    type StickerReaction,
+    type StickerReactionContent,
+    type StickerReactionUpdate,
     type SessionBackupOptions,
     type SessionRecoveryRequest,
     bindViewOnceCache,
@@ -17,7 +20,11 @@ import makeWASocket, {
     hydrateQuotedViewOnce,
     importSession,
     restoreSession,
-    createSharedGroupMetadataCache
+    createSharedGroupMetadataCache,
+    getStickerReaction,
+    isStickerReactionMessage,
+    normalizeStickerReactionKey,
+    updateMessageWithStickerReaction
 } from '../../src/index.js';
 
 const socket = makeWASocket({ auth: {} as any });
@@ -31,6 +38,18 @@ const soundContent: AnyMessageContent = { soundSticker: { video: Buffer.from('vi
 const sentSound = socket.sendSoundSticker('94770000000@s.whatsapp.net', { sticker: Buffer.from('webp'), audio: Buffer.from('opus'), seconds: 3 });
 const sentVideoSound = socket.sendVideoSoundSticker('94770000000@s.whatsapp.net', Buffer.from('video'), { maxDuration: 10 }, options);
 const stickerAudio: Promise<Buffer> = socket.downloadSoundStickerAudio({ message: {} });
+const targetKey = { remoteJid: '94770000000@s.whatsapp.net', id: 'TARGET1', fromMe: false };
+const stickerReactContent: StickerReactionContent = { key: targetKey, sticker: Buffer.from('webp'), emojis: ['😂', '🔥'] };
+const sentStickerReact = socket.sendMessage('94770000000@s.whatsapp.net', { stickerReact: stickerReactContent }, options);
+const sentReactSticker = socket.sendMessage('94770000000@s.whatsapp.net', { react: { key: targetKey, sticker: { url: './reaction.webp' }, isAnimated: true } });
+const sentEmojiReact = socket.sendMessage('94770000000@s.whatsapp.net', { react: { key: targetKey, text: '🔥' } });
+const sentStickerHelper = socket.sendStickerReaction('94770000000@s.whatsapp.net', targetKey, Buffer.from('webp'), options);
+const sentStickerAlias = socket.reactWithSticker('94770000000@s.whatsapp.net', { key: targetKey }, { sticker: { url: './reaction.webp' }, emojis: '😂' });
+const normalizedTargetKey = normalizeStickerReactionKey({ key: targetKey }, targetKey.remoteJid);
+const parsedStickerReaction: StickerReaction | undefined = getStickerReaction({ key: targetKey, message: {} });
+const stickerReactionFlag: boolean = isStickerReactionMessage({});
+const stickerReactionUpdate: StickerReactionUpdate = { key: targetKey, stickerReaction: { key: { ...targetKey, id: 'REACT1' }, revoked: true } };
+updateMessageWithStickerReaction({}, stickerReactionUpdate.stickerReaction);
 const playerHtml: string = audioPlayerHtml({ audio: Buffer.from('opus'), thumbnail: Buffer.from('jpg'), title: 'Track' });
 const sentLegacy = socket.sendMessage('94770000000@s.whatsapp.net', 'plain text', legacy);
 const labeled = socket.sendAiMessage('94770000000@s.whatsapp.net', content);
@@ -76,4 +95,4 @@ const stopVoCache = bindViewOnceCache(socket);
 const voHydrated: Promise<boolean> = hydrateQuotedViewOnce({ key: {}, message: {} }, { store: socket.viewOnceStore });
 const voDownloadable: boolean = hasDownloadableViewOnceMedia({});
 
-export const _unused = [sent, soundContent, sentSound, sentVideoSound, stickerAudio, playerHtml, sentLegacy, labeled, bufferDownload, streamDownload, reupload, clearedCache, queueStats, flushing, checked, cacheStats, exported, imported, restored, recovered, recoveredMany, recoveryStats, errorCode, added, managerSockets, managerStats, managerRecovery, managerWithCache, invalidated, groupCacheStats, sharedCache, cachedGroup, voStoreSize, voResolved, stopVoCache, voHydrated, voDownloadable];
+export const _unused = [sent, soundContent, sentSound, sentVideoSound, stickerAudio, stickerReactContent, sentStickerReact, sentReactSticker, sentEmojiReact, sentStickerHelper, sentStickerAlias, normalizedTargetKey, parsedStickerReaction, stickerReactionFlag, stickerReactionUpdate, playerHtml, sentLegacy, labeled, bufferDownload, streamDownload, reupload, clearedCache, queueStats, flushing, checked, cacheStats, exported, imported, restored, recovered, recoveredMany, recoveryStats, errorCode, added, managerSockets, managerStats, managerRecovery, managerWithCache, invalidated, groupCacheStats, sharedCache, cachedGroup, voStoreSize, voResolved, stopVoCache, voHydrated, voDownloadable];

@@ -51,7 +51,9 @@ export interface AnyMessageContent {
     react?: {
         text: string;
         key: any;
-    };
+        senderTimestampMs?: number;
+    } | StickerReactionContent;
+    stickerReact?: StickerReactionContent;
     delete?: any;
     edit?: any;
     forward?: any;
@@ -61,6 +63,48 @@ export interface AnyMessageContent {
     /** @deprecated use `aiLabel` */
     ai?: boolean;
     [key: string]: any;
+}
+
+export interface StickerReactionContent {
+    /** Target message key, or the full target WAMessage. `remoteJid` defaults to the chat JID. */
+    key: any;
+    /** WebP sticker bytes, file path, `{ url }`, or stream. Uploaded unless `stickerMessage` reuses existing media. */
+    sticker?: any;
+    /** Already-uploaded sticker metadata (or a sticker WAMessage) to reuse without re-uploading. */
+    stickerMessage?: any;
+    /** Shorthand media URL when `sticker` is omitted. */
+    url?: string;
+    mimetype?: string;
+    width?: number;
+    height?: number;
+    isAnimated?: boolean;
+    isAvatar?: boolean;
+    isAiSticker?: boolean;
+    isLottie?: boolean;
+    pngThumbnail?: Uint8Array;
+    firstFrameLength?: number;
+    firstFrameSidecar?: Uint8Array;
+    accessibilityLabel?: string;
+    emojis?: string | string[];
+    stickerSentTs?: number;
+    [key: string]: any;
+}
+
+export interface StickerReaction {
+    /** Key of the sticker reaction message itself (unique per tap, multiple per author allowed). */
+    key: any;
+    parentKey?: any;
+    stickerMessage?: import('../../WAProto/index.js').proto.Message.IStickerMessage;
+    associationType?: number;
+    messageIndex?: number;
+    senderTimestampMs?: number;
+    revoked?: boolean;
+}
+
+export interface StickerReactionUpdate {
+    /** Key of the parent message that received the sticker. */
+    key: any;
+    stickerReaction: StickerReaction;
 }
 
 export interface SoundStickerContent {

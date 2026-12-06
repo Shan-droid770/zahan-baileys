@@ -2,7 +2,7 @@
 import { Boom } from '@hapi/boom';
 import { proto } from '../../WAProto/index.js';
 import { WAMessageStubType } from '../Types/index.js';
-import { getContentType, normalizeMessageContent } from '../Utils/messages.js';
+import { getContentType, getStickerReaction, isStickerReactionMessage, normalizeMessageContent } from '../Utils/messages.js';
 import { areJidsSameUser, isHostedLidUser, isHostedPnUser, isJidBroadcast, isJidStatusBroadcast, isLidUser, jidDecode, jidEncode, jidNormalizedUser } from '../WABinary/index.js';
 import { aesDecryptGCM, hmacSign } from './crypto.js';
 import { getKeyAuthor, toNumber } from './generics.js';
@@ -85,6 +85,12 @@ export const cleanMessage = (message, meId, meLid) => {
     if (content?.pollUpdateMessage) {
         normaliseKey(content.pollUpdateMessage.pollCreationMessageKey);
     }
+    if (content?.messageContextInfo?.messageAssociation?.parentMessageKey) {
+        normaliseKey(content.messageContextInfo.messageAssociation.parentMessageKey);
+    }
+    if (content?.protocolMessage?.type === proto.Message.ProtocolMessage.Type.REVOKE && content.protocolMessage.key) {
+        normaliseKey(content.protocolMessage.key);
+    }
     function normaliseKey(msgKey) {
 
         if (!message.key.fromMe) {
@@ -112,7 +118,8 @@ export const isRealMessage = (message) => {
         hasSomeContent &&
         !normalizedContent?.protocolMessage &&
         !normalizedContent?.reactionMessage &&
-        !normalizedContent?.pollUpdateMessage);
+        !normalizedContent?.pollUpdateMessage &&
+        !isStickerReactionMessage(normalizedContent));
 };
 export const shouldIncrementChatUnread = (message) => !message.key.fromMe && !message.messageStubType;
 
@@ -243,6 +250,7 @@ const processMessage = async (message, { shouldProcessHistoryMsg, placeholderRes
         }
     }
     const content = normalizeMessageContent(message.message);
+    const stickerReaction = getStickerReaction(message);
 
     if ((isRealMsg || content?.reactionMessage?.key?.fromMe) && accountSettings?.unarchiveChats) {
         chat.archived = false;
@@ -322,6 +330,10 @@ const processMessage = async (message, { shouldProcessHistoryMsg, placeholderRes
                 }
                 break;
             case proto.Message.ProtocolMessage.Type.REVOKE:
+                const revokedKey = {
+                    ...protocolMsg.key,
+                    remoteJid: protocolMsg.key.remoteJid || message.key.remoteJid
+                };
                 ev.emit('messages.update', [
                     {
                         key: {
@@ -331,6 +343,31 @@ const processMessage = async (message, { shouldProcessHistoryMsg, placeholderRes
                         update: { message: null, messageStubType: WAMessageStubType.REVOKE, key: message.key }
                     }
                 ]);
+                if (getMessage) {
+                    try {
+                        const revokedMsg = await getMessage(revokedKey);
+                        const revokedSticker = revokedMsg && getStickerReaction(revokedMsg);
+                        if (revokedSticker) {
+                            const parentKey = {
+                                ...revokedSticker.parentKey,
+                                remoteJid: jidNormalizedUser(revokedSticker.parentKey.remoteJid || message.key.remoteJid)
+                            };
+                            ev.emit('messages.sticker-reaction', [
+                                {
+                                    key: parentKey,
+                                    stickerReaction: {
+                                        key: revokedMsg.key || revokedKey,
+                                        revoked: true,
+                                        senderTimestampMs: toNumber(message.messageTimestamp) * 1000
+                                    }
+                                }
+                            ]);
+                        }
+                    }
+                    catch (err) {
+                        logger?.debug({ err, revokedKey }, 'failed to look up revoked sticker reaction');
+                    }
+                }
                 break;
             case proto.Message.ProtocolMessage.Type.EPHEMERAL_SETTING:
                 Object.assign(chat, {
@@ -442,6 +479,20 @@ const processMessage = async (message, { shouldProcessHistoryMsg, placeholderRes
             {
                 reaction,
                 key: content.reactionMessage?.key
+            }
+        ]);
+    }
+    else if (stickerReaction) {
+        ev.emit('messages.sticker-reaction', [
+            {
+                key: stickerReaction.parentKey,
+                stickerReaction: {
+                    key: message.key,
+                    stickerMessage: stickerReaction.stickerMessage,
+                    senderTimestampMs: stickerReaction.senderTimestampMs,
+                    associationType: stickerReaction.associationType,
+                    ...(stickerReaction.messageIndex != null ? { messageIndex: stickerReaction.messageIndex } : {})
+                }
             }
         ]);
     }

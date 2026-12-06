@@ -8,7 +8,7 @@ import { BIZ_BOT_SUPPORT_PAYLOAD, CALL_AUDIO_PREFIX, CALL_VIDEO_PREFIX, DONATE_U
 import { ButtonHeaderType, ButtonType, CarouselCardType, ListType, WAMessageStatus, WAProto } from '../Types/index.js';
 import { isLidUser, isPnUser, isJidGroup, isJidNewsletter, isJidStatusBroadcast, jidNormalizedUser } from '../WABinary/index.js';
 import { sha256 } from './crypto.js';
-import { generateMessageIDV2, getKeyAuthor, unixTimestampSeconds } from './generics.js';
+import { generateMessageIDV2, getKeyAuthor, toNumber, unixTimestampSeconds } from './generics.js';
 import { downloadContentFromMessage, encryptedStream, extractImageThumb, generateThumbnail, getAudioDuration, getAudioWaveform, getImageProcessingLibrary, getRawMediaUploadData, getStream, toBuffer } from './messages-media.js';
 import { createVideoSoundSticker } from './sound-sticker.js';
 import { shouldIncludeReportingToken } from './reporting-utils.js';
@@ -680,7 +680,8 @@ export const generateForwardMessageContent = (message, forceForward) => {
 
     content = normalizeMessageContent(content);
     content = proto.Message.decode(proto.Message.encode(content).finish());
-    let key = Object.keys(content)[0];
+    delete content.messageContextInfo;
+    let key = getContentType(content) || Object.keys(content)[0];
     let score = content?.[key]?.contextInfo?.forwardingScore || 0;
     score += message.key.fromMe && !forceForward ? 0 : 1;
     if (key === 'conversation') {
@@ -732,6 +733,132 @@ export const hasValidCarouselHeader = (message) => {
         message.videoMessage ||
         message.productMessage);
 };
+
+const STICKER_MEDIA_OPTION_KEYS = [
+    'mimetype',
+    'width',
+    'height',
+    'isAnimated',
+    'isAvatar',
+    'isAiSticker',
+    'isLottie',
+    'pngThumbnail',
+    'firstFrameLength',
+    'firstFrameSidecar'
+];
+
+const normalizeStickerEmojis = (emojis) => {
+    if (emojis === undefined || emojis === null) {
+        return undefined;
+    }
+    if (Array.isArray(emojis)) {
+        return emojis.map(String).filter(Boolean).join(' ');
+    }
+    return String(emojis);
+};
+
+export const normalizeStickerReactionKey = (target, fallbackJid) => {
+    const key = target?.key && typeof target.key === 'object' ? target.key : target;
+    if (!key || typeof key !== 'object' || !String(key.id ?? '').trim()) {
+        throw new Boom('sticker reaction target key needs an id', { statusCode: 400 });
+    }
+    const remoteJid = jidNormalizedUser(key.remoteJid || fallbackJid || '');
+    if (!remoteJid) {
+        throw new Boom('sticker reaction target key needs a remoteJid', { statusCode: 400 });
+    }
+    if (isJidNewsletter(remoteJid) || isJidStatusBroadcast(remoteJid)) {
+        throw new Boom('sticker reactions are not supported in newsletters or status broadcasts', { statusCode: 400 });
+    }
+    const participant = key.participant || target?.participant;
+    return WAProto.MessageKey.create(trimEmptyValues({
+        remoteJid,
+        fromMe: !!key.fromMe,
+        id: String(key.id),
+        participant: participant ? jidNormalizedUser(participant) : undefined
+    }));
+};
+
+const unwrapStickerMessage = (value) => {
+    if (!value || typeof value !== 'object') {
+        return undefined;
+    }
+    if (value.key && value.message) {
+        return normalizeMessageContent(value.message)?.stickerMessage;
+    }
+    if (value.stickerMessage) {
+        return normalizeMessageContent(value)?.stickerMessage;
+    }
+    return value;
+};
+
+const prepareStickerReactionMessage = async (input, options) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        throw new Boom('stickerReact must be an object with key and sticker', { statusCode: 400 });
+    }
+    const chatJid = options?.jid ? jidNormalizedUser(options.jid) : undefined;
+    if (chatJid && (isJidNewsletter(chatJid) || isJidStatusBroadcast(chatJid))) {
+        throw new Boom('sticker reactions are not supported in newsletters or status broadcasts', { statusCode: 400 });
+    }
+    const parentMessageKey = normalizeStickerReactionKey(input.key ?? input.target, chatJid);
+    const directCandidate = input.stickerMessage ?? input.sticker;
+    const candidate = unwrapStickerMessage(directCandidate);
+    const reuseUploaded = candidate?.directPath && candidate?.mediaKey
+        ? candidate
+        : input.directPath && input.mediaKey
+            ? input
+            : undefined;
+    let stickerMessage;
+    if (reuseUploaded) {
+        if (!reuseUploaded.fileSha256 || !reuseUploaded.fileEncSha256) {
+            throw new Boom('reusing an uploaded sticker needs fileSha256 and fileEncSha256', { statusCode: 400 });
+        }
+        const { contextInfo: _contextInfo, ...media } = reuseUploaded;
+        const emojis = normalizeStickerEmojis(input.emojis) ??
+            (Array.isArray(media.emojis) ? media.emojis.join(' ') : media.emojis);
+        stickerMessage = WAProto.Message.StickerMessage.fromObject(trimEmptyValues({
+            ...media,
+            mimetype: input.mimetype ?? media.mimetype ?? 'image/webp',
+            mediaKeyTimestamp: media.mediaKeyTimestamp ?? unixTimestampSeconds(),
+            stickerSentTs: input.stickerSentTs ?? Date.now(),
+            isAnimated: input.isAnimated ?? media.isAnimated,
+            isLottie: input.isLottie ?? media.isLottie,
+            accessibilityLabel: input.accessibilityLabel ?? media.accessibilityLabel,
+            emojis
+        }));
+    }
+    else {
+        const mediaInput = input.sticker ?? (input.url ? { url: input.url } : input.stream ? { stream: input.stream } : undefined);
+        if (!mediaInput) {
+            throw new Boom('stickerReact needs sticker media (Buffer, path, url or stream) or an uploaded stickerMessage', { statusCode: 400 });
+        }
+        const mediaOptions = {};
+        for (const field of STICKER_MEDIA_OPTION_KEYS) {
+            if (input[field] !== undefined) {
+                mediaOptions[field] = input[field];
+            }
+        }
+        const prepared = await prepareWAMessageMedia({ ...mediaOptions, sticker: mediaInput }, options);
+        stickerMessage = prepared.stickerMessage;
+        stickerMessage.stickerSentTs = input.stickerSentTs ?? Date.now();
+        if (input.accessibilityLabel !== undefined && input.accessibilityLabel !== null) {
+            stickerMessage.accessibilityLabel = String(input.accessibilityLabel);
+        }
+        const emojis = normalizeStickerEmojis(input.emojis);
+        if (emojis !== undefined) {
+            stickerMessage.emojis = emojis;
+        }
+    }
+    return {
+        stickerMessage,
+        messageContextInfo: {
+            messageAssociation: WAProto.MessageAssociation.create({
+                associationType: WAProto.MessageAssociation.AssociationType.STICKER_ANNOTATION,
+                parentMessageKey
+            })
+        }
+    };
+};
+
 export const generateWAMessageContent = async (message, options) => {
     var _a, _b;
     let m = {};
@@ -905,11 +1032,19 @@ export const generateWAMessageContent = async (message, options) => {
     else if (hasNonNullishProperty(message, 'location')) {
         m.locationMessage = WAProto.Message.LocationMessage.create(message.location);
     }
+    else if (hasNonNullishProperty(message, 'stickerReact')) {
+        m = await prepareStickerReactionMessage(message.stickerReact, options);
+    }
     else if (hasNonNullishProperty(message, 'react')) {
-        if (!message.react.senderTimestampMs) {
-            message.react.senderTimestampMs = Date.now();
+        if (hasNonNullishProperty(message.react, 'sticker') || hasNonNullishProperty(message.react, 'stickerMessage')) {
+            m = await prepareStickerReactionMessage(message.react, options);
         }
-        m.reactionMessage = WAProto.Message.ReactionMessage.create(message.react);
+        else {
+            if (!message.react.senderTimestampMs) {
+                message.react.senderTimestampMs = Date.now();
+            }
+            m.reactionMessage = WAProto.Message.ReactionMessage.create(message.react);
+        }
     }
     else if (hasNonNullishProperty(message, 'delete')) {
         m.protocolMessage = {
@@ -1756,7 +1891,7 @@ export const generateWAMessageContent = async (message, options) => {
     }
     if (hasOptionalProperty(message, 'messageAssociation') && !!message.messageAssociation) {
         m.messageContextInfo = m.messageContextInfo || {};
-        m.messageContextInfo.messageAssociation = message.messageAssociation;
+        m.messageContextInfo.messageAssociation = WAProto.MessageAssociation.fromObject(message.messageAssociation);
     }
     if (shouldIncludeReportingToken(m)) {
         m.messageContextInfo = m.messageContextInfo || {};
@@ -1984,12 +2119,66 @@ export const updateMessageWithReceipt = (msg, receipt) => {
     }
 };
 
+export const getStickerReaction = (messageOrContent) => {
+    if (!messageOrContent || typeof messageOrContent !== 'object') {
+        return undefined;
+    }
+    const isWebMessage = !!messageOrContent.key && !!messageOrContent.message;
+    const content = normalizeMessageContent(isWebMessage ? messageOrContent.message : messageOrContent);
+    const association = content?.messageContextInfo?.messageAssociation;
+    const associationType = association?.associationType;
+    const isStickerAnnotation = associationType === WAProto.MessageAssociation.AssociationType.STICKER_ANNOTATION ||
+        associationType === 'STICKER_ANNOTATION';
+    if (!isStickerAnnotation || !association?.parentMessageKey || !content?.stickerMessage) {
+        return undefined;
+    }
+    const messageTimestampMs = isWebMessage && messageOrContent.messageTimestamp != null
+        ? toNumber(messageOrContent.messageTimestamp) * 1000
+        : undefined;
+    const stickerSentMs = content.stickerMessage.stickerSentTs != null
+        ? toNumber(content.stickerMessage.stickerSentTs)
+        : undefined;
+    return trimEmptyValues({
+        key: isWebMessage ? messageOrContent.key : undefined,
+        parentKey: association.parentMessageKey,
+        stickerMessage: content.stickerMessage,
+        associationType: WAProto.MessageAssociation.AssociationType.STICKER_ANNOTATION,
+        messageIndex: association.messageIndex ?? undefined,
+        senderTimestampMs: messageTimestampMs || stickerSentMs
+    });
+};
+
+export const isStickerReactionMessage = (messageOrContent) => !!getStickerReaction(messageOrContent);
+
 export const updateMessageWithReaction = (msg, reaction) => {
     const authorID = getKeyAuthor(reaction.key);
     const reactions = (msg.reactions || []).filter(r => getKeyAuthor(r.key) !== authorID);
     reaction.text = reaction.text || '';
     reactions.push(reaction);
     msg.reactions = reactions;
+};
+
+export const updateMessageWithStickerReaction = (msg, stickerReaction) => {
+    const reactionId = stickerReaction?.key?.id;
+    if (!reactionId) {
+        return;
+    }
+    const existing = msg.stickerReactions || [];
+    const index = existing.findIndex(entry => entry?.key?.id === reactionId);
+    if (stickerReaction.revoked || !stickerReaction.stickerMessage) {
+        if (index !== -1) {
+            msg.stickerReactions = existing.filter((_, i) => i !== index);
+        }
+        return;
+    }
+    if (index === -1) {
+        msg.stickerReactions = [...existing, stickerReaction];
+    }
+    else {
+        const next = [...existing];
+        next[index] = stickerReaction;
+        msg.stickerReactions = next;
+    }
 };
 
 export const updateMessageWithPollUpdate = (msg, update) => {

@@ -5,7 +5,7 @@ import { writeFileSync, readFileSync, existsSync } from 'fs';
 import { WAProto } from '../Types/index.js';
 import { LabelAssociationType } from '../Types/LabelAssociation.js';
 import { DEFAULT_CONNECTION_CONFIG } from '../Defaults/index.js';
-import { md5, toNumber, updateMessageWithReceipt, updateMessageWithReaction } from '../Utils/index.js';
+import { isRealMessage, md5, toNumber, updateMessageWithReceipt, updateMessageWithReaction, updateMessageWithStickerReaction } from '../Utils/index.js';
 import { jidDecode, jidNormalizedUser } from '../WABinary/index.js';
 import { makeOrderedDictionary } from './make-ordered-dictionary.js';
 import { ObjectRepository } from './object-repository.js';
@@ -184,7 +184,7 @@ export const makeInMemoryStore = (config = {}) => {
                         const list = assertMessageList(jid);
                         list.upsert(msg, 'append');
                         trimMessageList(list);
-                        if (type === 'notify' && !chats.get(jid)) {
+                        if (type === 'notify' && !chats.get(jid) && isRealMessage(msg)) {
                             ev.emit('chats.upsert', [
                                 {
                                     id: jid,
@@ -289,6 +289,15 @@ export const makeInMemoryStore = (config = {}) => {
                 const msg = obj === null || obj === void 0 ? void 0 : obj.get(key.id);
                 if (msg) {
                     updateMessageWithReaction(msg, reaction);
+                }
+            }
+        });
+        ev.on('messages.sticker-reaction', (stickerReactions) => {
+            for (const { key, stickerReaction } of stickerReactions) {
+                const obj = messages[jidNormalizedUser(key.remoteJidAlt || key.remoteJid)];
+                const msg = obj === null || obj === void 0 ? void 0 : obj.get(key.id);
+                if (msg) {
+                    updateMessageWithStickerReaction(msg, stickerReaction);
                 }
             }
         });
