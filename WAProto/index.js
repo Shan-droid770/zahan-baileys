@@ -50796,23 +50796,25 @@ export const proto = $root.proto = (() => {
                         break;
                     switch (t >>> 3) {
                     case 1: {
-                            m.colorLight = r.string();
+                            if ((t & 7) === 5)
+                                m.backgroundLightArgb = r.fixed32();
+                            else if ((t & 7) === 2)
+                                m.colorLight = r.string();
+                            else
+                                r.skipType(t & 7, n);
                             break;
                         }
                     case 2: {
-                            m.colorDark = r.string();
+                            if ((t & 7) === 5)
+                                m.backgroundDarkArgb = r.fixed32();
+                            else if ((t & 7) === 2)
+                                m.colorDark = r.string();
+                            else
+                                r.skipType(t & 7, n);
                             break;
                         }
                     case 3: {
                             m.isDoodleEnabled = r.bool();
-                            break;
-                        }
-                    case 1: {
-                            m.backgroundLightArgb = r.fixed32();
-                            break;
-                        }
-                    case 2: {
-                            m.backgroundDarkArgb = r.fixed32();
                             break;
                         }
                     case 4: {
@@ -81564,9 +81566,13 @@ export const proto = $root.proto = (() => {
                 return w;
             };
 
-            MusicMessage.decode = function decode(r, l, e) {
+            MusicMessage.decode = function decode(r, l, e, n) {
                 if (!(r instanceof $Reader))
                     r = $Reader.create(r);
+                if (n === undefined)
+                    n = 0;
+                if (n > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
                 var c = l === undefined ? r.len : r.pos + l, m = new $root.proto.Message.MusicMessage();
                 while (r.pos < c) {
                     var t = r.uint32();
@@ -81605,9 +81611,13 @@ export const proto = $root.proto = (() => {
                 return m;
             };
 
-            MusicMessage.fromObject = function fromObject(d) {
+            MusicMessage.fromObject = function fromObject(d, n) {
                 if (d instanceof $root.proto.Message.MusicMessage)
                     return d;
+                if (n === undefined)
+                    n = 0;
+                if (n > $util.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
                 var m = new $root.proto.Message.MusicMessage();
                 if (d.embeddedMusic != null) {
                     if (typeof d.embeddedMusic !== "object")
