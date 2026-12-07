@@ -61,6 +61,21 @@ export const readSpamReportResult = (sent, result) => {
         node: result
     };
 };
+export const fetchAboutFromTextStatus = async (jid, fetchTextStatus) => {
+    const normalizedJid = typeof jid === 'string' ? jidNormalizedUser(jid) : undefined;
+    const { user } = jidDecode(normalizedJid) || {};
+    if (!user || !(isPnUser(normalizedJid) || isLidUser(normalizedJid))) {
+        throw new Boom('Invalid user jid', { statusCode: 400 });
+    }
+    const response = await fetchTextStatus(normalizedJid);
+    const item = Array.isArray(response)
+        ? response.find(entry => entry?.jid && jidNormalizedUser(entry.jid) === normalizedJid)
+        : undefined;
+    if (!item) {
+        throw new Boom('No text status response for jid', { statusCode: 404, data: { jid: normalizedJid } });
+    }
+    return { jid: normalizedJid, status: item.text ?? null, response };
+};
 export const makeChatsSocket = (config) => {
     const { logger, markOnlineOnConnect, fireInitQueries, appStateMacVerification, shouldIgnoreJid, shouldSyncHistoryMessage, getMessage } = config;
     const sock = makeSocket(config);
@@ -404,19 +419,7 @@ export const makeChatsSocket = (config) => {
         const list = (Array.isArray(jids) ? jids : [jids]).map(jid => ({ jid: jidNormalizedUser(jid) }));
         return executeWMexQuery({ input: list }, QueryIds.TEXT_STATUS_LIST, XWAPaths.xwa2_text_status_list);
     };
-    const fetchAbout = async (jid) => {
-        const { user } = jidDecode(jidNormalizedUser(jid)) || {};
-        if (!user) {
-            throw new Boom('Invalid user jid', { statusCode: 400 });
-        }
-        const response = await executeWMexQuery({ user: { user_id: user } }, QueryIds.ABOUT_STATUS, XWAPaths.xwa2_users_updates_since);
-        const updates = Array.isArray(response) ? response[0]?.updates : undefined;
-        return {
-            jid: jidNormalizedUser(jid),
-            status: updates?.[0]?.text ?? null,
-            response
-        };
-    };
+    const fetchAbout = (jid) => fetchAboutFromTextStatus(jid, fetchTextStatus);
     const fetchUserNotices = async (since = 0) => {
         const result = await query({
             tag: 'iq',
