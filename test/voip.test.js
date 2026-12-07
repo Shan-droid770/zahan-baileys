@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { SignalingBridge } from '../src/Voip/signaling.js';
+import { jidDecode, jidEncode } from '../src/WABinary/jid-utils.js';
 import { AudioFeeder } from '../src/Voip/audio-feeder.js';
 import { ActiveCall, CallState, VoipClient, makeVoipClient } from '../src/Voip/index.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -703,4 +705,27 @@ test('voice-recognition', async () => {
     const tooLong = makeHarness({ transcript: 'Hi Zahan open the menu', wakePhrases: ['hi zahan'], maxDuration: 5 });
     await tooLong.dispatch(message({ seconds: 8 }));
     assert.equal(tooLong.emitted.length, 0);
+});
+
+
+test('VoIP session preparation does not force-replace existing sessions', async () => {
+    const calls = [];
+    const bridge = new SignalingBridge({ sock: { assertSessions: async (...args) => calls.push(args) } });
+    bridge._baileys = { jidDecode, jidEncode };
+    await bridge.ensureSessionsForPeers(['123:1@s.whatsapp.net']);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], false);
+});
+
+test('VoIP decryption failures reach the socket logger and reject the stanza', async () => {
+    const warnings = [];
+    const bridge = new SignalingBridge({ sock: {
+        logger: { warn: (...args) => warnings.push(args) },
+        signalRepository: { decryptMessage: async () => { throw new Error('Bad MAC'); } }
+    } });
+    bridge._baileys = { jidDecode, jidEncode, getBinaryNodeChild: node => node.content[0] };
+    const node = { content: [{ tag: 'enc', attrs: { type: 'msg' }, content: Buffer.from('ciphertext') }] };
+    await assert.rejects(bridge._maybeDecryptEnc(node, '123:1@s.whatsapp.net'), /Bad MAC/);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0][0].peerJid, '123:1@s.whatsapp.net');
 });

@@ -118,6 +118,7 @@ export class SignalingBridge {
             this._outgoingSignalingQueue = this._outgoingSignalingQueue
                 .then(() => this._doSendSignaling(peerJid, callId, xmlPayload))
                 .catch(err => {
+                    this._sock.logger?.error?.({ err, peerJid, callId }, "VoIP outgoing signaling failed");
                     this._log("[RTC SIGNALING ERROR]", err?.stack || err?.message || err);
                 });
         };
@@ -129,6 +130,7 @@ export class SignalingBridge {
                     return this._doProcessIncomingCall(node, voip, activeCallId);
                 })
                 .catch(err => {
+                    this._sock.logger?.error?.({ err, from: node?.attrs?.from, participant: node?.attrs?.participant }, "VoIP incoming signaling failed");
                     this._log("[RTC INCOMING CALL ERROR]", err?.stack || err?.message || err);
                 });
         };
@@ -348,7 +350,7 @@ export class SignalingBridge {
 
         this.ensureSessionsForPeers = async jids => {
             const targets = this._expandSignalSessionTargets(jids);
-            if (targets.length) await this._ensureSignalSessions(targets, true);
+            if (targets.length) await this._ensureSignalSessions(targets, false);
         };
 
         this.resolveLid = async jid => {
@@ -517,7 +519,7 @@ export class SignalingBridge {
                 const sessionTargets = this._expandSignalSessionTargets(destinationJids);
 
                 if (sessionTargets.length) {
-                    await this._ensureSignalSessions(sessionTargets, signalingTag === "offer");
+                    await this._ensureSignalSessions(sessionTargets, false);
                 }
 
                 const rootEnc = getBinaryNodeChild(voipNode, "enc");
@@ -705,6 +707,7 @@ export class SignalingBridge {
                     return voipNode;
                 } catch (err) { lastErr = err; }
             }
+            this._sock.logger?.warn?.({ err: lastErr, peerJid, candidates, type }, "VoIP signaling could not be decrypted; call stanza was not processed");
             throw lastErr;
         };
 

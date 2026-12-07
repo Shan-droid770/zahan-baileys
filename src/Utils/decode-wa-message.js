@@ -5,6 +5,7 @@ import { areJidsSameUser, isHostedLidUser, isHostedPnUser, isJidBroadcast, isJid
 
  } from '../WABinary/index.js';
 import { unpadRandomMax16 } from './generics.js';
+import { classifyRetryError } from './session-recovery.js';
 const findChildByTag = (node, tag) => {
     if (!node || !Array.isArray(node.content)) {
         return undefined;
@@ -349,17 +350,23 @@ export const decryptMessageNode = (stanza, meId, meLid, repository, logger) => {
                         }
                     }
                     catch (err) {
+                        const classification = classifyRetryError(err);
                         const errorContext = {
                             key: fullMessage.key,
                             err,
                             messageType: tag === 'plaintext' ? 'plaintext' : attrs.type,
                             sender,
                             author,
-                            isSessionRecordError: isSessionRecordError(err)
+                            isSessionRecordError: isSessionRecordError(err),
+                            isMac: classification.isMac,
+                            isNoSession: classification.isNoSession,
+                            recoverable: classification.recoverable,
+                            code: classification.code,
+                            reason: classification.reason
                         };
                         logger.error(errorContext, 'failed to decrypt message');
                         fullMessage.messageStubType = proto.WebMessageInfo.StubType.CIPHERTEXT;
-                        fullMessage.messageStubParameters = [err.message.toString()];
+                        fullMessage.messageStubParameters = [String(err?.message ?? err)];
                     }
                 }
             }

@@ -51,27 +51,6 @@ export const makeMessagesRecvSocket = (config) => {
 
     const identityAssertDebounce = new TTLCache({ stdTTL: 5 });
     let sendActiveReceipts = false;
-    const userOfJid = (jid) => String(jid ?? '').split('@')[0].split(':')[0];
-    const clearRetryStateForJid = async (jid) => {
-        const target = userOfJid(jid);
-        if (!target || typeof msgRetryCache.keys !== 'function' || typeof msgRetryCache.del !== 'function') {
-            return 0;
-        }
-        const keys = msgRetryCache.keys().filter(key => {
-            if (typeof key !== 'string') {
-                return false;
-            }
-            const separator = key.indexOf(':');
-            return separator !== -1 && userOfJid(key.slice(separator + 1)) === target;
-        });
-        if (keys.length) {
-            await msgRetryCache.del(keys);
-            for (const key of keys) {
-                messageRetryManager?.resetRetryCounter?.(key.slice(0, key.indexOf(':')));
-            }
-        }
-        return keys.length;
-    };
     const shouldAutoRecover = (classification) => !!sessionRecovery
         && sessionRecovery.settings.autoRecoverMacErrors
         && classification.recoverable;
@@ -457,8 +436,18 @@ export const makeMessagesRecvSocket = (config) => {
         const fromJid = node.attrs.from;
         const classification = classifyRetryError(decryptionError);
         const recoveryJid = decryptionError?.jid || msgKey.participant || msgKey.participantAlt || fromJid;
+        if (messageRetryManager?.hasExceededMaxRetries(msgId)) {
+            logger.warn({ msgId, jid: recoveryJid }, 'retry limit reached for failed decryption');
+            messageRetryManager.cancelPendingPhoneRequest(msgId);
+            return;
+        }
+        if (!messageRetryManager && ((await msgRetryCache.get(`${msgId}:${msgKey?.participant}`)) || 0) >= maxMsgRetryCount) {
+            logger.warn({ msgId, jid: recoveryJid }, 'retry limit reached for failed decryption');
+            return;
+        }
         let recoveryResult = null;
         if (shouldAutoRecover(classification)) {
+            logger.warn({ jid: recoveryJid, msgId, code: classification.code, reason: classification.reason, isMac: classification.isMac, isNoSession: classification.isNoSession }, 'decryption failure classified as recoverable, recovering session');
             try {
                 recoveryResult = await sessionRecovery.recover(recoveryJid, {
                     code: classification.code,
@@ -468,20 +457,16 @@ export const makeMessagesRecvSocket = (config) => {
                     auto: true
                 });
                 forceIncludeKeys = true;
-                messageRetryManager?.resetRetryCounter?.(msgId);
-                await clearRetryStateForJid(recoveryJid);
+                logger.info({ jid: recoveryJid, msgId, recovered: recoveryResult?.recovered, refreshed: recoveryResult?.refreshed, skipped: recoveryResult?.skipped }, 'session recovery finished for decryption failure');
             }
             catch (error) {
-                logger.warn({ error, jid: recoveryJid }, 'failed to recover session after bad MAC');
+                logger.warn({ error, jid: recoveryJid, msgId }, 'failed to recover session after bad MAC');
             }
         }
+        else if (classification.isMac || classification.isNoSession) {
+            logger.warn({ jid: recoveryJid, msgId, code: classification.code, reason: classification.reason }, 'decryption failure is MAC/no-session but auto recovery is disabled or not recoverable');
+        }
         if (messageRetryManager) {
-
-            if (messageRetryManager.hasExceededMaxRetries(msgId)) {
-                logger.debug({ msgId }, 'reached retry limit with new retry manager, clearing');
-                messageRetryManager.markRetryFailed(msgId);
-                return;
-            }
 
             const retryCount = messageRetryManager.incrementRetryCount(msgId);
 
@@ -493,8 +478,7 @@ export const makeMessagesRecvSocket = (config) => {
             const key = `${msgId}:${msgKey?.participant}`;
             let retryCount = (await msgRetryCache.get(key)) || 0;
             if (retryCount >= maxMsgRetryCount) {
-                logger.debug({ retryCount, msgId }, 'reached retry limit, clearing');
-                await msgRetryCache.del(key);
+                logger.debug({ retryCount, msgId }, 'reached retry limit');
                 return;
             }
             retryCount += 1;
@@ -1289,10 +1273,6 @@ export const makeMessagesRecvSocket = (config) => {
                                     refreshSessions: !bundle,
                                     auto: true
                                 });
-                                for (const id of ids) {
-                                    messageRetryManager?.resetRetryCounter?.(id);
-                                }
-                                await clearRetryStateForJid(key.participant);
                             }
                             catch (error) {
                                 logger.warn({ error, jid: key.participant }, 'failed to recover session from retry receipt');
@@ -1458,7 +1438,10 @@ export const makeMessagesRecvSocket = (config) => {
                             acked = true;
                             return sendMessageAck(node, NACK_REASONS.UnhandledError);
                         }
-                        logger.debug('[handleMessage] Attempting retry request for failed decryption');
+                        {
+                            const classification = classifyRetryError({ stubParameters: msg.messageStubParameters });
+                            logger.warn({ msgId: msg.key.id, remoteJid: msg.key.remoteJid, participant: msg.key.participant, error: msg.messageStubParameters?.[0], code: classification.code, reason: classification.reason, isMac: classification.isMac, isNoSession: classification.isNoSession, recoverable: classification.recoverable }, 'message decryption failed, attempting retry request');
+                        }
 
                         retryQueueDepth++;
                         try {

@@ -24,6 +24,11 @@ export function buildSpamListNode(jid: string, options?: {
     tag: string;
     attrs: Record<string, string>;
 };
+export function fetchAboutFromTextStatus(jid: string, fetchTextStatus: (jid: string) => Promise<any>): Promise<{
+    jid: string;
+    status: string | null;
+    response: any;
+}>;
 export function makeChatsSocket(config: any): {
     checkAccountHealth: (jid: string) => Promise<{
         jid: string;
