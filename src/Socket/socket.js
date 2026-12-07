@@ -1060,6 +1060,7 @@ export const makeSocket = (config) => {
         type: 'md',
         ws,
         ev,
+        logger,
         authState: { creds, keys },
         signalRepository,
         get user() {

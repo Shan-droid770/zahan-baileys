@@ -237,7 +237,7 @@ export class MessageRetryManager {
         }
     }
 
-    resetJid(jid, { users = [], addresses = [] } = {}) {
+    resetJid(jid, { users = [], addresses = [], preserveRecentMessages = false } = {}) {
         const targetUsers = new Set([userOf(jid), ...users.map(userOf)].filter(Boolean));
         if (!targetUsers.size) {
             return 0;
@@ -255,12 +255,19 @@ export class MessageRetryManager {
             if (!targetUsers.has(userOf(to))) {
                 continue;
             }
-            this.recentMessagesMap.delete(keyStr);
+            if (!preserveRecentMessages) {
+                this.recentMessagesMap.delete(keyStr);
+                removed++;
+            }
             messageIds.add(messageId);
-            removed++;
+        }
+        if (preserveRecentMessages) {
+            removed = messageIds.size;
         }
         for (const messageId of messageIds) {
-            this.messageKeyIndex.delete(messageId);
+            if (!preserveRecentMessages) {
+                this.messageKeyIndex.delete(messageId);
+            }
             this.retryCounters.delete(messageId);
             this.cancelPendingPhoneRequest(messageId);
         }

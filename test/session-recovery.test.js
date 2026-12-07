@@ -198,7 +198,7 @@ test('a bad MAC purges all related sessions in one write and refreshes bundles o
     assert.equal(h.events[0].event, 'session.recovery');
     assert.equal(h.events[0].payload.code, RetryReason.SignalErrorBadMac);
     assert.equal(h.retryManager.getRetryCount('MSG-1'), 0);
-    assert.equal(h.retryManager.getRecentMessage(`${PN_USER}@s.whatsapp.net`, 'MSG-1'), undefined);
+    assert.equal(h.retryManager.getRecentMessage(`${PN_USER}@s.whatsapp.net`, 'MSG-1').message.conversation, 'hello');
     assert.equal(h.retryManager.hasSameBaseKey(`${PN_USER}.1`, 'MSG-1', Buffer.from([1, 2, 3])), false);
     assert.equal(h.recovery.stats().purgedSessions, Object.keys(write.session).length);
     assert.equal(h.recovery.stats().byCode.SignalErrorBadMac, 1);
@@ -278,4 +278,29 @@ test('resetJid clears counters, pending phone requests and base keys', () => {
     assert.equal(manager.statistics.jidResets, 1);
     assert.equal(Object.keys(manager.pendingPhoneRequests).length, 0);
     assert.equal(fired, false);
+});
+
+
+test('automatic recovery preserves retries, credentials and recent messages and applies backoff', async () => {
+    const h = makeHarness({ initial: defaultInitial() });
+    const jid = `${PN_USER}:1@s.whatsapp.net`;
+    h.retryManager.addRecentMessage(`${PN_USER}@s.whatsapp.net`, 'MSG-auto', { conversation: 'keep' });
+    h.retryManager.incrementRetryCount('MSG-auto');
+    const options = { auto: true, refreshSessions: false, cooldownMs: 0, backoffThreshold: 2, backoffCooldownMs: 60000 };
+    await h.recovery.recover(jid, options);
+    await h.recovery.recover(jid, options);
+    const skipped = await h.recovery.recover(jid, options);
+    assert.equal(skipped.skipped, 'cooldown');
+    assert.equal(h.writes.length, 2);
+    assert.equal(h.retryManager.getRetryCount('MSG-auto'), 1);
+    assert.equal(h.retryManager.getRecentMessage(`${PN_USER}@s.whatsapp.net`, 'MSG-auto').message.conversation, 'keep');
+    assert.ok(h.bucket('identity-key').has(`${PN_USER}.1`));
+    assert.equal(h.refreshCalls.length, 0);
+    assert.equal(h.recovery.stats().backoffSkips, 1);
+});
+
+test('ambiguous no matching sessions is diagnostic but does not trigger automatic purge', () => {
+    const result = classifyRetryError(new Error('No matching sessions found for message'));
+    assert.equal(result.isNoSession, true);
+    assert.equal(result.recoverable, false);
 });

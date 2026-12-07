@@ -11,10 +11,14 @@ export const SESSION_RECOVERY_DEFAULTS = Object.freeze({
     purgeIdentityKeys: false,
     emitEvents: true,
     cooldownMs: 1500,
-    maxRefreshJids: 32
+    maxRefreshJids: 32,
+    backoffWindowMs: 60000,
+    backoffThreshold: 3,
+    backoffCooldownMs: 30000
 });
 
 const MAC_ERROR_TEXT = /bad[\s_-]*mac|invalid[\s_-]*mac|mac[\s_-]*verification|message[\s_-]*mac|invalid[\s_-]*message|bad[\s_-]*message/i;
+const NO_SESSION_ERROR_TEXT = /no[\s_-]*session|no[\s_-]*open[\s_-]*session|no[\s_-]*matching[\s_-]*sessions|no[\s_-]*session[\s_-]*found|no[\s_-]*sessions/i;
 
 const quietLogger = {
     debug() { },
@@ -53,6 +57,7 @@ export const normalizeSessionRecovery = (value) => {
 };
 
 export const isMacErrorText = (value) => typeof value === 'string' && MAC_ERROR_TEXT.test(value);
+export const isNoSessionErrorText = (value) => typeof value === 'string' && NO_SESSION_ERROR_TEXT.test(value);
 
 const collectErrorValues = (input, depth = 0) => {
     if (input === undefined || input === null || depth > 3) {
@@ -93,12 +98,14 @@ export const classifyRetryError = (input) => {
         }
     }
     const textMatch = values.some(value => isMacErrorText(value));
+    const noSessionText = values.some(value => isNoSessionErrorText(value));
     const isMac = textMatch || isMacErrorCode(code);
+    const isNoSession = noSessionText || code === RetryReason.SignalErrorNoSession;
     const recoverable = isMac || isSessionRecoveryErrorCode(code);
     const reason = code !== undefined
         ? RetryReason[code]
-        : textMatch ? 'BadMacText' : undefined;
-    return { code, isMac, recoverable, reason };
+        : textMatch ? 'BadMacText' : noSessionText ? 'NoSessionText' : undefined;
+    return { code, isMac, isNoSession, recoverable, reason };
 };
 
 const readCounterpart = async (keys, decoded, signalRepository) => {
@@ -220,6 +227,7 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
     const settings = normalizeSessionRecovery(options);
     const log = logger ?? quietLogger;
     const inFlight = new Map();
+    const recoveryHistory = new Map();
     const counters = {
         requests: 0,
         recoveries: 0,
@@ -231,6 +239,7 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
         purgedIdentityKeys: 0,
         refreshed: 0,
         retryStateResets: 0,
+        backoffSkips: 0,
         lastAt: undefined,
         lastReason: undefined,
         byCode: {}
@@ -238,6 +247,24 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
     const keyOf = (jid) => userOf(jid) || String(jid);
 
     const snapshot = () => ({ ...counters, byCode: { ...counters.byCode } });
+
+    const recordRecovery = (key, at) => {
+        const history = (recoveryHistory.get(key) ?? []).filter(ts => at - ts < settings.backoffWindowMs);
+        history.push(at);
+        recoveryHistory.set(key, history);
+        if (recoveryHistory.size > 4096) {
+            recoveryHistory.clear();
+            recoveryHistory.set(key, history);
+        }
+    };
+
+    const effectiveCooldownFor = (key, merged, now) => {
+        const history = (recoveryHistory.get(key) ?? []).filter(ts => now - ts < merged.backoffWindowMs);
+        if (history.length >= merged.backoffThreshold && merged.backoffCooldownMs > merged.cooldownMs) {
+            return merged.backoffCooldownMs;
+        }
+        return merged.cooldownMs;
+    };
 
     const runBatch = async (jids, request) => {
         const startedAt = Date.now();
@@ -291,10 +318,11 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
         let totalResets = 0;
         for (const target of targets) {
             let removed = 0;
-            if (messageRetryManager && typeof messageRetryManager.resetJid === 'function') {
+            if (!request.auto && messageRetryManager && typeof messageRetryManager.resetJid === 'function') {
                 removed = messageRetryManager.resetJid(target.jid, {
                     users: target.users,
-                    addresses: target.addresses
+                    addresses: target.addresses,
+                    preserveRecentMessages: true
                 });
             }
             resets.set(target.jid, removed);
@@ -304,6 +332,7 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
             }
         }
         let refreshed = false;
+        let refreshError;
         const refreshJids = [...new Set(targets.flatMap(target => target.refreshJids))]
             .slice(0, merged.maxRefreshJids);
         if (merged.refreshSessions && typeof assertSessions === 'function' && refreshJids.length) {
@@ -312,7 +341,8 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
                 refreshed = true;
             }
             catch (error) {
-                log.warn({ error: error?.message, jids: jids.length }, 'session recovery purged keys but could not fetch fresh bundles');
+                refreshError = error?.message;
+                log.warn({ error: error?.message, jids: jids.length, refreshJids: refreshJids.length }, 'session recovery purged keys but could not fetch fresh bundles');
             }
         }
         const results = new Map();
@@ -351,6 +381,18 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
             const label = RetryReason[request.code] ?? String(request.code);
             counters.byCode[label] = (counters.byCode[label] || 0) + 1;
         }
+        log.info({
+            jids,
+            code: request.code,
+            reason: request.reason,
+            purgedSessions,
+            purgedSenderKeys,
+            purgedIdentityKeys,
+            refreshed,
+            refreshError,
+            retryStateResets: totalResets,
+            durationMs: Date.now() - startedAt
+        }, 'session recovery completed');
         if (merged.emitEvents && typeof ev?.emit === 'function') {
             try {
                 ev.emit('session.recovery', {
@@ -412,9 +454,13 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
         for (const jid of unique) {
             const key = keyOf(jid);
             const previous = lastRecovery.get(key);
-            if (!request.force && request.auto && merged.cooldownMs > 0 && previous !== undefined && now - previous < merged.cooldownMs) {
+            const cooldown = effectiveCooldownFor(key, merged, now);
+            if (!request.force && request.auto && cooldown > 0 && previous !== undefined && now - previous < cooldown) {
                 counters.skipped++;
-                results.set(jid, { jid, recovered: false, skipped: 'cooldown', refreshed: false, reason: request.reason });
+                if (cooldown > merged.cooldownMs) {
+                    counters.backoffSkips++;
+                }
+                results.set(jid, { jid, recovered: false, skipped: 'cooldown', refreshed: false, reason: request.reason, cooldownMs: cooldown });
                 continue;
             }
             candidates.push({ jid, key });
@@ -436,6 +482,7 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
                 code: request.code,
                 reason: request.reason ?? 'manual',
                 groupJid: request.groupJid,
+                auto: request.auto,
                 effective: merged
             });
             for (const entry of pending) {
@@ -458,6 +505,7 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
                 const completedAt = Date.now();
                 for (const entry of pending) {
                     lastRecovery.set(entry.key, completedAt);
+                    recordRecovery(entry.key, completedAt);
                 }
                 if (lastRecovery.size > 4096) {
                     lastRecovery.clear();
@@ -509,6 +557,7 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
         clear() {
             inFlight.clear();
             lastRecovery.clear();
+            recoveryHistory.clear();
             for (const key of Object.keys(counters)) {
                 if (typeof counters[key] === 'number') {
                     counters[key] = 0;
@@ -521,6 +570,7 @@ export const makeSessionRecovery = ({ keys, listingKeys, signalRepository, asser
         close() {
             inFlight.clear();
             lastRecovery.clear();
+            recoveryHistory.clear();
         }
     };
 };
